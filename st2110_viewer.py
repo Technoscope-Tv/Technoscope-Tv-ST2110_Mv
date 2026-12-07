@@ -82,7 +82,7 @@ try:
 except Exception:
     HAS_GI = False
 
-APP_VERSION = "v2.01"
+APP_VERSION = "v2.02"
 APP_AUTHOR = "Kamil Özgen"
 APP_BRAND = "Technoscope"
 
@@ -96,6 +96,175 @@ SOCIAL_LINKS = {
     "github": "https://github.com/kamilozgen",
     "contact": "mailto:info@technoscopetv.com"
 }
+
+GSTREAMER_DOWNLOAD_URL = "https://gstreamer.freedesktop.org/download/"
+
+EMBEDDED_SDP_FILES = {
+    "01_Ses_1_L24_48kHz.sdp": (
+        "v=0\n"
+        "o=- 1002 1 IN IP4 192.168.10.20\n"
+        "s=Technoscope Audio 1 L24 48kHz\n"
+        "t=0 0\n"
+        "m=audio 5002 RTP/AVP 97\n"
+        "c=IN IP4 239.100.2.1/64\n"
+        "a=rtpmap:97 L24/48000/2\n"
+    ),
+    "02_Video_HD_1080p50.sdp": (
+        "v=0\n"
+        "o=- 1003 1 IN IP4 192.168.10.21\n"
+        "s=Technoscope Video HD 1080p50\n"
+        "t=0 0\n"
+        "m=video 5000 RTP/AVP 96\n"
+        "c=IN IP4 239.100.1.1/64\n"
+        "a=rtpmap:96 raw/90000\n"
+        "a=fmtp:96 sampling=YCbCr-4:2:2; width=1920; height=1080; depth=8; exactframerate=50\n"
+    ),
+    "03_Video_UHD_2160p50.sdp": (
+        "v=0\n"
+        "o=- 1005 1 IN IP4 192.168.10.23\n"
+        "s=Technoscope Video UHD 2160p50\n"
+        "t=0 0\n"
+        "m=video 5000 RTP/AVP 96\n"
+        "c=IN IP4 239.100.1.1/64\n"
+        "a=rtpmap:96 raw/90000\n"
+        "a=fmtp:96 sampling=YCbCr-4:2:2; width=3840; height=2160; depth=8; exactframerate=50\n"
+    ),
+    "04_Ses_2_L24_48kHz.sdp": (
+        "v=0\n"
+        "o=- 1004 1 IN IP4 192.168.10.22\n"
+        "s=Technoscope Audio 2 L24 48kHz\n"
+        "t=0 0\n"
+        "m=audio 5004 RTP/AVP 98\n"
+        "c=IN IP4 239.100.2.2/64\n"
+        "a=rtpmap:98 L24/48000/2\n"
+    ),
+    "05_Birlesik_HD_Video_Ses1_Ses2.sdp": (
+        "v=0\n"
+        "o=- 1001 1 IN IP4 192.168.10.20\n"
+        "s=Technoscope CH1 HD 1080p50 Video+Audio1+Audio2\n"
+        "t=0 0\n"
+        "m=video 5000 RTP/AVP 96\n"
+        "c=IN IP4 239.100.1.1/64\n"
+        "a=rtpmap:96 raw/90000\n"
+        "a=fmtp:96 sampling=YCbCr-4:2:2; width=1920; height=1080; depth=8; exactframerate=50\n"
+        "m=audio 5002 RTP/AVP 97\n"
+        "c=IN IP4 239.100.2.1/64\n"
+        "a=rtpmap:97 L24/48000/2\n"
+        "m=audio 5004 RTP/AVP 98\n"
+        "c=IN IP4 239.100.2.2/64\n"
+        "a=rtpmap:98 L24/48000/2\n"
+    ),
+    "06_Birlesik_UHD_Video_Ses1_Ses2.sdp": (
+        "v=0\n"
+        "o=- 1006 1 IN IP4 192.168.10.24\n"
+        "s=Technoscope CH1 UHD 2160p50 Video+Audio1+Audio2\n"
+        "t=0 0\n"
+        "m=video 5000 RTP/AVP 96\n"
+        "c=IN IP4 239.100.1.1/64\n"
+        "a=rtpmap:96 raw/90000\n"
+        "a=fmtp:96 sampling=YCbCr-4:2:2; width=3840; height=2160; depth=8; exactframerate=50\n"
+        "m=audio 5002 RTP/AVP 97\n"
+        "c=IN IP4 239.100.2.1/64\n"
+        "a=rtpmap:97 L24/48000/2\n"
+        "m=audio 5004 RTP/AVP 98\n"
+        "c=IN IP4 239.100.2.2/64\n"
+        "a=rtpmap:98 L24/48000/2\n"
+    ),
+}
+
+EMBEDDED_TEST_PROFILES = [
+    {
+        "id": "audio_only",
+        "bat_name": "01_Baslat_Sadece_Sesler.bat",
+        "label_en": "1. Audio Only (Ses 1 + Ses 2)",
+        "label_tr": "1. Sadece Sesler (Ses 1 + Ses 2)",
+        "label_de": "1. Nur Audio (Ton 1 + Ton 2)",
+        "pipeline": (
+            "audiotestsrc wave=sine freq=1000 volume=0.12 is-live=true ! "
+            "audio/x-raw,format=S24BE,rate=48000,channels=2 ! rtpL24pay pt=97 ! "
+            "udpsink host=239.100.2.1 port=5002 auto-multicast=true "
+            "audiotestsrc wave=sine freq=440 volume=0.10 is-live=true ! "
+            "audio/x-raw,format=S24BE,rate=48000,channels=2 ! rtpL24pay pt=98 ! "
+            "udpsink host=239.100.2.2 port=5004 auto-multicast=true"
+        ),
+        "sdp": EMBEDDED_SDP_FILES["01_Ses_1_L24_48kHz.sdp"],
+    },
+    {
+        "id": "video_hd",
+        "bat_name": "02_Baslat_Sadece_Video_HD.bat",
+        "label_en": "2. Video Only — HD (1080p50)",
+        "label_tr": "2. Sadece Video — HD (1080p50)",
+        "label_de": "2. Nur Video — HD (1080p50)",
+        "pipeline": (
+            "videotestsrc pattern=smpte is-live=true ! "
+            "video/x-raw,format=UYVY,width=1920,height=1080,framerate=50/1 ! "
+            "rtpvrawpay pt=96 ! udpsink host=239.100.1.1 port=5000 auto-multicast=true"
+        ),
+        "sdp": EMBEDDED_SDP_FILES["02_Video_HD_1080p50.sdp"],
+    },
+    {
+        "id": "video_uhd",
+        "bat_name": "03_Baslat_Sadece_Video_UHD.bat",
+        "label_en": "3. Video Only — UHD (2160p50)",
+        "label_tr": "3. Sadece Video — UHD (2160p50)",
+        "label_de": "3. Nur Video — UHD (2160p50)",
+        "pipeline": (
+            "videotestsrc pattern=smpte is-live=true ! "
+            "video/x-raw,format=UYVY,width=3840,height=2160,framerate=50/1 ! "
+            "rtpvrawpay pt=96 ! udpsink host=239.100.1.1 port=5000 auto-multicast=true"
+        ),
+        "sdp": EMBEDDED_SDP_FILES["03_Video_UHD_2160p50.sdp"],
+    },
+    {
+        "id": "av_hd",
+        "bat_name": "04_Baslat_Video_Ses_HD.bat",
+        "label_en": "4. Video + Audio — HD (1080p50)",
+        "label_tr": "4. Video + Sesler — HD (1080p50)",
+        "label_de": "4. Video + Audio — HD (1080p50)",
+        "pipeline": (
+            "audiotestsrc wave=sine freq=1000 volume=0.12 is-live=true ! "
+            "audio/x-raw,format=S24BE,rate=48000,channels=2 ! rtpL24pay pt=97 ! "
+            "udpsink host=239.100.2.1 port=5002 auto-multicast=true "
+            "videotestsrc pattern=smpte is-live=true ! "
+            "video/x-raw,format=UYVY,width=1920,height=1080,framerate=50/1 ! "
+            "rtpvrawpay pt=96 ! udpsink host=239.100.1.1 port=5000 auto-multicast=true "
+            "audiotestsrc wave=sine freq=440 volume=0.10 is-live=true ! "
+            "audio/x-raw,format=S24BE,rate=48000,channels=2 ! rtpL24pay pt=98 ! "
+            "udpsink host=239.100.2.2 port=5004 auto-multicast=true"
+        ),
+        "sdp": EMBEDDED_SDP_FILES["05_Birlesik_HD_Video_Ses1_Ses2.sdp"],
+    },
+    {
+        "id": "av_uhd",
+        "bat_name": "05_Baslat_Video_Ses_UHD.bat",
+        "label_en": "5. Video + Audio — UHD (2160p50)",
+        "label_tr": "5. Video + Sesler — UHD (2160p50)",
+        "label_de": "5. Video + Audio — UHD (2160p50)",
+        "pipeline": (
+            "audiotestsrc wave=sine freq=1000 volume=0.12 is-live=true ! "
+            "audio/x-raw,format=S24BE,rate=48000,channels=2 ! rtpL24pay pt=97 ! "
+            "udpsink host=239.100.2.1 port=5002 auto-multicast=true "
+            "videotestsrc pattern=smpte is-live=true ! "
+            "video/x-raw,format=UYVY,width=3840,height=2160,framerate=50/1 ! "
+            "rtpvrawpay pt=96 ! udpsink host=239.100.1.1 port=5000 auto-multicast=true "
+            "audiotestsrc wave=sine freq=440 volume=0.10 is-live=true ! "
+            "audio/x-raw,format=S24BE,rate=48000,channels=2 ! rtpL24pay pt=98 ! "
+            "udpsink host=239.100.2.2 port=5004 auto-multicast=true"
+        ),
+        "sdp": EMBEDDED_SDP_FILES["06_Birlesik_UHD_Video_Ses1_Ses2.sdp"],
+    },
+]
+
+def build_embedded_bat_content(profile: dict) -> str:
+    return (
+        "@echo off\r\n"
+        f"title Technoscope ST 2110 - {profile['label_tr']}\r\n"
+        f"echo {profile['label_tr']} baslatiliyor...\r\n"
+        "echo Durdurmak icin Ctrl+C tuslarina basin veya pencereyi kapatin.\r\n"
+        f'"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe" -v {profile["pipeline"]}\r\n'
+        "pause\r\n"
+    )
+
 
 # =====================================================================
 # TECHNOSCOPE CHANNEL LOGO (EMBEDDED ACTUAL KANAL LOGO.PNG)
@@ -151,7 +320,21 @@ TRANSLATIONS = {
         "btn_solo": "Solo",
         "btn_safe": "Safe",
         "btn_send_out": "Send Out",
-        "ch_audio_out": "Audio Out:",
+                "ch_audio_out": "Audio Out:",
+        "ch_vid_out": "Video Out:",
+        "btn_test_suite": "Test Suite & SDP",
+        "btn_gst_check": "GStreamer Setup",
+        "suite_title": "Embedded ST 2110 Test Generator, SDP Exporter & GStreamer Setup",
+        "suite_desc": "Run the 5 built-in multicast test transmitters directly without external .bat files, export .BAT + .SDP files to any folder, or verify GStreamer runtime.",
+        "btn_run_tx": "Start Stream",
+        "btn_stop_tx": "Stop Stream",
+        "btn_load_to_ch": "Load Matching SDP to Selected CH",
+        "btn_export_pack": "Export All 5 .BAT + .SDP Files...",
+        "tx_running": "TRANSMITTING: {name}",
+        "tx_stopped": "Test transmitter stopped.",
+        "pack_exported": "Exported 5 .BAT and 6 .SDP files to: {folder}",
+        "gst_ok_msg": "GStreamer runtime is installed and ready:\n{path}",
+        "gst_missing_prompt": "GStreamer runtime was not found on this PC.\n\nWould you like to open the official GStreamer download page to download and install the MSVC 64-bit runtime?",
         "status_idle": "IDLE — No Signal",
         "status_ready_sdp": "SDP READY — {info}",
         "status_playing": "LIVE — {info}",
@@ -218,7 +401,21 @@ TRANSLATIONS = {
         "btn_solo": "Solo",
         "btn_safe": "Safe",
         "btn_send_out": "Çıkışa Ver",
-        "ch_audio_out": "Ses Çıkışı:",
+                "ch_audio_out": "Ses Çıkışı:",
+        "ch_vid_out": "Video Out:",
+        "btn_test_suite": "Test Paketi & SDP",
+        "btn_gst_check": "GStreamer Kurulum",
+        "suite_title": "Gömülü ST 2110 Test Üreteci, SDP Kopyalayıcı ve GStreamer Kurulumu",
+        "suite_desc": "Harici .bat dosyasına ihtiyaç duymadan 5 gömülü test yayınını doğrudan başlatın, tüm .BAT + .SDP dosyalarını istediğiniz klasöre çıkarın veya GStreamer kurulumunu doğrulayın.",
+        "btn_run_tx": "Yayını Başlat",
+        "btn_stop_tx": "Yayını Durdur",
+        "btn_load_to_ch": "Uyumlu SDP'yi Seçili Kanala Yükle",
+        "btn_export_pack": "5 .BAT + 6 .SDP Dosyasını Klasöre Çıkar...",
+        "tx_running": "YAYINDA: {name}",
+        "tx_stopped": "Test yayını durduruldu.",
+        "pack_exported": "5 adet .BAT ve 6 adet .SDP dosyası kopyalandı: {folder}",
+        "gst_ok_msg": "GStreamer kurulu ve kullanıma hazır:\n{path}",
+        "gst_missing_prompt": "Bu bilgisayarda GStreamer kurulu bulunamadı.\n\nKurulum dosyasını indirmek için resmi GStreamer indirme sayfasını tarayıcıda açmak ister misiniz?",
         "status_idle": "BOŞTA — Sinyal Yok",
         "status_ready_sdp": "SDP HAZIR — {info}",
         "status_playing": "CANLI — {info}",
@@ -285,7 +482,21 @@ TRANSLATIONS = {
         "btn_solo": "Solo",
         "btn_safe": "Safe",
         "btn_send_out": "Ausgeben",
-        "ch_audio_out": "Audio-Ausgang:",
+                "ch_audio_out": "Audio-Ausgang:",
+        "ch_vid_out": "Video Out:",
+        "btn_test_suite": "Test-Suite & SDP",
+        "btn_gst_check": "GStreamer-Setup",
+        "suite_title": "Integrierter ST 2110 Testgenerator, SDP-Export & GStreamer-Setup",
+        "suite_desc": "Starten Sie die 5 integrierten Multicast-Teststreams direkt ohne externe .bat-Dateien, exportieren Sie .BAT + .SDP-Dateien oder prüfen Sie GStreamer.",
+        "btn_run_tx": "Stream starten",
+        "btn_stop_tx": "Stream stoppen",
+        "btn_load_to_ch": "Passendes SDP in gewählten Kanal laden",
+        "btn_export_pack": "Alle 5 .BAT + 6 .SDP Dateien exportieren...",
+        "tx_running": "SENDET: {name}",
+        "tx_stopped": "Test-Sender gestoppt.",
+        "pack_exported": "5 .BAT- und 6 .SDP-Dateien exportiert nach: {folder}",
+        "gst_ok_msg": "GStreamer-Runtime ist installiert und bereit:\n{path}",
+        "gst_missing_prompt": "GStreamer wurde auf diesem PC nicht gefunden.\n\nMöchten Sie die offizielle GStreamer-Downloadseite im Browser öffnen?",
         "status_idle": "BEREIT — Kein Signal",
         "status_ready_sdp": "SDP BEREIT — {info}",
         "status_playing": "LIVE — {info}",
@@ -322,7 +533,7 @@ TRANSLATIONS = {
 # =====================================================================
 MANUAL_HTML = {
     "en": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.01) — Comprehensive User Manual</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.02) — Comprehensive User Manual</h2>
     <h3>1. Network Card (NIC) &amp; Auto NMOS Registry</h3>
     <p>Select the network interface connected to your ST 2110 media network from <b>NIC</b>. Multicast IGMP subscriptions bind directly to the selected interface, and the <b>NMOS Registry</b> address updates automatically to match that subnet (you can also edit it manually and click <b>NMOS Scan</b> to discover IS-04 senders).</p>
     <h3>2. SDP Loading, Playback, Copying &amp; Editor</h3>
@@ -342,7 +553,7 @@ MANUAL_HTML = {
     <p>Save and restore full multi-channel SDP and solo configurations via <b>Save Profile</b> and <b>Load Profile</b>. Switch between Dark and Light mode anytime using the theme button; closing the application cleanly releases pipelines and temporary runtime directories.</p>
     """,
     "tr": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.01) — Kapsamlı Kullanma Kılavuzu</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.02) — Kapsamlı Kullanma Kılavuzu</h2>
     <h3>1. Ağ Kartı (NIC) ve Otomatik NMOS Registry</h3>
     <p>Üst bölümdeki <b>Ağ Kartı (NIC)</b> açılır kutusundan ST 2110 yayın ağınıza bağlı kartı seçin. Multicast IGMP katılımları seçili ağ kartına bağlanır ve <b>NMOS Registry</b> adresi seçilen kartın alt ağına göre otomatik güncellenir (isterseniz adresi elle değiştirip <b>NMOS Tara</b> ile IS-04 kaynaklarını arayabilirsiniz).</p>
     <h3>2. .SDP Yükleme, Başlatma, Panoya Kopyalama ve SDP Düzenleyici</h3>
@@ -362,7 +573,7 @@ MANUAL_HTML = {
     <p>Kanal SDP'lerini ve Solo durumlarını <b>Profil Kaydet</b> ve <b>Profil Yükle</b> ile <code>.json</code> olarak saklayıp geri çağırabilirsiniz. Üstteki tema düğmesiyle Koyu ve Açık mod arasında geçiş yapabilirsiniz; uygulama kapatıldığında akışlar ve geçici çalışma klasörleri temizlenir.</p>
     """,
     "de": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.01) — Ausführliches Benutzerhandbuch</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.02) — Ausführliches Benutzerhandbuch</h2>
     <h3>1. Netzwerkkarte (NIC) &amp; Automatische NMOS-Registry</h3>
     <p>Wählen Sie unter <b>Netzwerkkarte</b> die Schnittstelle Ihres ST-2110-Netzwerks. Multicast-IGMP nutzt diese Karte, und die <b>NMOS-Registry</b>-Adresse wird automatisch an das Subnetz angepasst (manuelle Anpassung und <b>NMOS Scan</b> für IS-04-Sender sind ebenfalls möglich).</p>
     <h3>2. .SDP Laden, Starten, Kopieren &amp; SDP-Editor</h3>
@@ -1008,6 +1219,7 @@ class ChannelWidget(QFrame):
         self._last_error_text = ""
         self.solo_enabled = False
         self.selected_audio_device: str | None = None
+        self.selected_video_target: dict | None = None
 
         self._build_ui()
         self.frame_ready.connect(self.video_surface.set_frame_rgb)
@@ -1071,16 +1283,25 @@ class ChannelWidget(QFrame):
         center.addWidget(self.vu_meter)
         root.addLayout(center, stretch=1)
 
-        audio_row = QHBoxLayout()
-        audio_row.setSpacing(5)
+        io_row = QHBoxLayout()
+        io_row.setSpacing(5)
         self.lbl_ch_audio = QLabel(self._tr("ch_audio_out"))
         self.lbl_ch_audio.setStyleSheet("font-size: 11px; color: #9aa2b1;")
         self.cmb_ch_audio = QComboBox()
         self.cmb_ch_audio.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.cmb_ch_audio.currentIndexChanged.connect(self._on_ch_audio_changed)
-        audio_row.addWidget(self.lbl_ch_audio)
-        audio_row.addWidget(self.cmb_ch_audio, stretch=1)
-        root.addLayout(audio_row)
+
+        self.lbl_ch_vid = QLabel(self._tr("ch_vid_out"))
+        self.lbl_ch_vid.setStyleSheet("font-size: 11px; color: #9aa2b1;")
+        self.cmb_ch_vid = QComboBox()
+        self.cmb_ch_vid.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.cmb_ch_vid.currentIndexChanged.connect(self._on_ch_vid_changed)
+
+        io_row.addWidget(self.lbl_ch_audio)
+        io_row.addWidget(self.cmb_ch_audio, stretch=1)
+        io_row.addWidget(self.lbl_ch_vid)
+        io_row.addWidget(self.cmb_ch_vid, stretch=1)
+        root.addLayout(io_row)
 
         controls = QHBoxLayout()
         controls.setSpacing(5)
@@ -1160,6 +1381,10 @@ class ChannelWidget(QFrame):
             self.lbl_ch_audio.setText(self._tr("ch_audio_out"))
         if hasattr(self, "cmb_ch_audio") and self.cmb_ch_audio.count() > 0:
             self.cmb_ch_audio.setItemText(0, self._tr("audio_auto"))
+        if hasattr(self, "lbl_ch_vid"):
+            self.lbl_ch_vid.setText(self._tr("ch_vid_out"))
+        if hasattr(self, "cmb_ch_vid") and self.cmb_ch_vid.count() > 0:
+            self.cmb_ch_vid.setItemText(0, self._tr("vid_none"))
         self._refresh_status_label()
 
     def _refresh_status_label(self):
@@ -1237,6 +1462,30 @@ class ChannelWidget(QFrame):
                 self.cmb_ch_audio.setCurrentIndex(self.cmb_ch_audio.count() - 1)
         self.cmb_ch_audio.blockSignals(False)
 
+    def populate_video_choices(self, targets: list[dict], none_label: str):
+        if not hasattr(self, "cmb_ch_vid"):
+            return
+        prev_label = self.selected_video_target.get("label") if isinstance(self.selected_video_target, dict) else None
+        self.cmb_ch_vid.blockSignals(True)
+        self.cmb_ch_vid.clear()
+        self.cmb_ch_vid.addItem(none_label, None)
+        for t in targets:
+            self.cmb_ch_vid.addItem(t["label"], t)
+            if prev_label and t["label"] == prev_label:
+                self.cmb_ch_vid.setCurrentIndex(self.cmb_ch_vid.count() - 1)
+        self.cmb_ch_vid.blockSignals(False)
+
+    def _on_ch_vid_changed(self, idx: int):
+        self.selected_video_target = self.cmb_ch_vid.itemData(idx)
+        self.clicked.emit(self.channel_index)
+        if self.selected_video_target:
+            self.send_output_requested.emit(self.channel_index)
+
+    def _effective_video_target(self) -> dict | None:
+        if self.selected_video_target:
+            return self.selected_video_target
+        return self.main_window.get_selected_video_target()
+
     def _on_ch_audio_changed(self, idx: int):
         self.selected_audio_device = self.cmb_ch_audio.itemData(idx)
         self.clicked.emit(self.channel_index)
@@ -1264,7 +1513,7 @@ class ChannelWidget(QFrame):
         return "audioconvert ! audioresample ! level interval=50000000 ! autoaudiosink sync=false"
 
     def _resolve_card_output_caps(self, width: int, height: int) -> tuple[int, int]:
-        target = self.main_window.get_selected_video_target() if self.main_window else None
+        target = self._effective_video_target()
         if not target or target.get("kind") != "decklink":
             return width, height
         if HAS_GI and Gst is not None:
@@ -1289,7 +1538,7 @@ class ChannelWidget(QFrame):
         return width, height
 
     def _card_video_sink_chain(self, width: int = 1920, height: int = 1080) -> str | None:
-        target = self.main_window.get_selected_video_target()
+        target = self._effective_video_target()
         if target and target.get("kind") == "decklink":
             dev_num = target.get("device_number", 0)
             out_w, out_h = self._resolve_card_output_caps(width, height)
@@ -1691,6 +1940,116 @@ class NMOSDiscoveryDialog(QDialog):
         return resp.text
 
 # =====================================================================
+# EMBEDDED 5-PROFILE TEST TRANSMITTER, SDP EXPORTER & GSTREAMER CHECKER
+# =====================================================================
+class EmbeddedTestSuiteDialog(QDialog):
+    def __init__(self, main_window, parent=None):
+        super().__init__(parent)
+        self.main_window = main_window
+        self.setWindowTitle(self.main_window.tr_text("suite_title"))
+        self.resize(680, 420)
+
+        layout = QVBoxLayout(self)
+        lbl_desc = QLabel(self.main_window.tr_text("suite_desc"))
+        lbl_desc.setWordWrap(True)
+        lbl_desc.setStyleSheet("color: #9aa2b1;")
+        layout.addWidget(lbl_desc)
+
+        self.list_profiles = QListWidget()
+        lang = self.main_window.current_lang
+        key_map = {"en": "label_en", "tr": "label_tr", "de": "label_de"}
+        lbl_key = key_map.get(lang, "label_en")
+        for prof in EMBEDDED_TEST_PROFILES:
+            item = QListWidgetItem(f"{prof[lbl_key]}   [{prof['bat_name']}]")
+            item.setData(Qt.ItemRole.UserRole, prof)
+            self.list_profiles.addItem(item)
+        self.list_profiles.setCurrentRow(3)
+        layout.addWidget(self.list_profiles, stretch=1)
+
+        self.lbl_tx_status = QLabel(self.main_window.tr_text("tx_stopped"))
+        self.lbl_tx_status.setStyleSheet("font-weight: bold; color: #5ab2ff;")
+        layout.addWidget(self.lbl_tx_status)
+
+        row_tx = QHBoxLayout()
+        btn_start_tx = QPushButton(self.main_window.tr_text("btn_run_tx"))
+        btn_start_tx.setObjectName("StartBtn")
+        btn_start_tx.clicked.connect(self._start_selected_tx)
+
+        btn_stop_tx = QPushButton(self.main_window.tr_text("btn_stop_tx"))
+        btn_stop_tx.setObjectName("DangerBtn")
+        btn_stop_tx.clicked.connect(self._stop_tx)
+
+        btn_load_sdp = QPushButton(self.main_window.tr_text("btn_load_to_ch"))
+        btn_load_sdp.setObjectName("PrimaryBtn")
+        btn_load_sdp.clicked.connect(self._load_matching_sdp_to_channel)
+
+        row_tx.addWidget(btn_start_tx)
+        row_tx.addWidget(btn_stop_tx)
+        row_tx.addWidget(btn_load_sdp)
+        layout.addLayout(row_tx)
+
+        row_bottom = QHBoxLayout()
+        btn_export = QPushButton(self.main_window.tr_text("btn_export_pack"))
+        btn_export.clicked.connect(self._export_all_files)
+
+        btn_gst = QPushButton(self.main_window.tr_text("btn_gst_check"))
+        btn_gst.clicked.connect(self.main_window._check_or_download_gstreamer)
+
+        btn_close = QPushButton(self.main_window.tr_text("btn_close"))
+        btn_close.clicked.connect(self.accept)
+
+        row_bottom.addWidget(btn_export)
+        row_bottom.addWidget(btn_gst)
+        row_bottom.addStretch()
+        row_bottom.addWidget(btn_close)
+        layout.addLayout(row_bottom)
+
+        self._sync_status()
+
+    def _sync_status(self):
+        if self.main_window.test_tx_proc is not None and self.main_window.test_tx_proc.poll() is None:
+            self.lbl_tx_status.setText(self.main_window.tr_text("tx_running", name=self.main_window.test_tx_name))
+            self.lbl_tx_status.setStyleSheet("font-weight: bold; color: #34d399;")
+        else:
+            self.lbl_tx_status.setText(self.main_window.tr_text("tx_stopped"))
+            self.lbl_tx_status.setStyleSheet("font-weight: bold; color: #9aa2b1;")
+
+    def _start_selected_tx(self):
+        item = self.list_profiles.currentItem()
+        if not item:
+            return
+        prof = item.data(Qt.ItemRole.UserRole)
+        self.main_window.start_embedded_test_tx(prof)
+        self._sync_status()
+
+    def _stop_tx(self):
+        self.main_window.stop_embedded_test_tx()
+        self._sync_status()
+
+    def _load_matching_sdp_to_channel(self):
+        item = self.list_profiles.currentItem()
+        if not item:
+            return
+        prof = item.data(Qt.ItemRole.UserRole)
+        ch = self.main_window.channel_widgets[self.main_window.selected_channel]
+        ch.play_sdp_content(prof["sdp"])
+
+    def _export_all_files(self):
+        folder = QFileDialog.getExistingDirectory(self, self.main_window.tr_text("btn_export_pack"))
+        if not folder:
+            return
+        for prof in EMBEDDED_TEST_PROFILES:
+            bat_path = os.path.join(folder, prof["bat_name"])
+            with open(bat_path, "w", encoding="utf-8", newline="") as f:
+                f.write(build_embedded_bat_content(prof))
+        for fname, content in EMBEDDED_SDP_FILES.items():
+            sdp_path = os.path.join(folder, fname)
+            with open(sdp_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(content)
+        QMessageBox.information(self, APP_BRAND, self.main_window.tr_text("pack_exported", folder=folder))
+
+
+# =====================================================================
 # MAIN APPLICATION WINDOW
 # =====================================================================
 class ST2110MultiViewer(QMainWindow):
@@ -1701,6 +2060,8 @@ class ST2110MultiViewer(QMainWindow):
         self.selected_channel = 0
         self.channel_widgets: list[ChannelWidget] = []
         self.ext_monitor_windows: dict[int, ExternalMonitorWindow] = {}
+        self.test_tx_proc: subprocess.Popen | None = None
+        self.test_tx_name: str = ""
 
         logo_pm = create_technoscope_logo_pixmap(58)
         self.setWindowIcon(QIcon(logo_pm))
@@ -1759,16 +2120,25 @@ class ST2110MultiViewer(QMainWindow):
         for ch in getattr(self, "channel_widgets", []):
             ch.populate_audio_choices(devs, self.tr_text("audio_auto"))
 
-    def _populate_video_targets(self):
-        self.cmb_vid_out.clear()
-        self.cmb_vid_out.addItem(self.tr_text("vid_none"), None)
+    def _collect_video_targets(self) -> list[dict]:
+        targets: list[dict] = []
         screens = QGuiApplication.screens()
         for i, sc in enumerate(screens):
             geom = sc.geometry()
             label = f"{self.tr_text('monitor_prefix')} {i + 1} ({geom.width()}x{geom.height()})"
-            self.cmb_vid_out.addItem(label, {"kind": "monitor", "screen_index": i, "label": label})
+            targets.append({"kind": "monitor", "screen_index": i, "label": label})
         for card in detect_external_video_cards():
-            self.cmb_vid_out.addItem(card["label"], card)
+            targets.append(card)
+        return targets
+
+    def _populate_video_targets(self):
+        targets = self._collect_video_targets()
+        self.cmb_vid_out.clear()
+        self.cmb_vid_out.addItem(self.tr_text("vid_none"), None)
+        for t in targets:
+            self.cmb_vid_out.addItem(t["label"], t)
+        for ch in getattr(self, "channel_widgets", []):
+            ch.populate_video_choices(targets, self.tr_text("vid_none"))
 
     def _build_ui(self, logo_pm: QPixmap):
         central = QWidget()
@@ -1978,6 +2348,13 @@ class ST2110MultiViewer(QMainWindow):
         self.cmb_layout.setCurrentIndex(1)
         self.cmb_layout.currentIndexChanged.connect(self._on_layout_changed)
 
+        self.btn_test_suite = QPushButton()
+        self.btn_test_suite.setObjectName("PrimaryBtn")
+        self.btn_test_suite.clicked.connect(self._open_test_suite)
+
+        self.btn_gst_check = QPushButton()
+        self.btn_gst_check.clicked.connect(self._check_or_download_gstreamer)
+
         self.btn_save_preset = QPushButton()
         self.btn_save_preset.clicked.connect(self._save_preset)
 
@@ -1990,6 +2367,8 @@ class ST2110MultiViewer(QMainWindow):
 
         sec2_top.addWidget(self.lbl_sec2)
         sec2_top.addStretch()
+        sec2_top.addWidget(self.btn_test_suite)
+        sec2_top.addWidget(self.btn_gst_check)
         sec2_top.addWidget(self.lbl_layout)
         sec2_top.addWidget(self.cmb_layout)
         sec2_top.addWidget(self.btn_save_preset)
@@ -2005,9 +2384,11 @@ class ST2110MultiViewer(QMainWindow):
         sec2_lay.addWidget(self.grid_container, stretch=1)
 
         devs = get_windows_audio_outputs()
+        vid_targets = self._collect_video_targets()
         for i in range(4):
             ch = ChannelWidget(i, self)
             ch.populate_audio_choices(devs, self.tr_text("audio_auto"))
+            ch.populate_video_choices(vid_targets, self.tr_text("vid_none"))
             ch.clicked.connect(self.select_channel)
             ch.solo_requested.connect(self.set_solo_channel)
             ch.send_output_requested.connect(self._send_channel_to_output)
@@ -2098,10 +2479,11 @@ class ST2110MultiViewer(QMainWindow):
         self.ext_monitor_windows[index] = win
 
     def _send_channel_to_output_impl(self, index: int):
-        target = self.get_selected_video_target()
+        ch = self.channel_widgets[index]
+        target = ch._effective_video_target()
         if not target:
             self._populate_video_targets()
-            target = self.get_selected_video_target()
+            target = ch._effective_video_target()
         if not target:
             return
 
@@ -2121,7 +2503,69 @@ class ST2110MultiViewer(QMainWindow):
                 elif ch.mode == "test":
                     ch.start_test_signal()
 
+    def _find_gst_launch_global(self) -> str | None:
+        exe = shutil.which("gst-launch-1.0.exe") or shutil.which("gst-launch-1.0")
+        if exe:
+            return exe
+        for p in (
+            r"C:\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe",
+            r"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe",
+        ):
+            if os.path.isfile(p):
+                return p
+        return None
+
+    def _check_or_download_gstreamer(self):
+        gst_path = self._find_gst_launch_global()
+        if gst_path:
+            QMessageBox.information(self, "GStreamer", self.tr_text("gst_ok_msg", path=gst_path))
+            return
+        reply = QMessageBox.question(
+            self,
+            "GStreamer",
+            self.tr_text("gst_missing_prompt"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self._open_external_url(GSTREAMER_DOWNLOAD_URL)
+
+    def start_embedded_test_tx(self, profile: dict):
+        self.stop_embedded_test_tx()
+        gst_cli = self._find_gst_launch_global()
+        if not gst_cli:
+            self._check_or_download_gstreamer()
+            return
+        try:
+            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            self.test_tx_proc = subprocess.Popen(
+                f'"{gst_cli}" -q {profile["pipeline"]}',
+                shell=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creation_flags
+            )
+            self.test_tx_name = profile.get("label_tr", profile["id"])
+            self.status_bar.showMessage(self.tr_text("tx_running", name=self.test_tx_name), 5000)
+        except Exception as e:
+            QMessageBox.warning(self, "GStreamer TX", str(e))
+
+    def stop_embedded_test_tx(self):
+        if self.test_tx_proc is not None:
+            try:
+                self.test_tx_proc.terminate()
+                self.test_tx_proc.wait(timeout=0.6)
+            except Exception:
+                pass
+            self.test_tx_proc = None
+        self.test_tx_name = ""
+
+    def _open_test_suite(self):
+        dlg = EmbeddedTestSuiteDialog(self, self)
+        dlg.exec()
+
     def _stop_all_channels(self):
+        self.stop_embedded_test_tx()
         for ch in self.channel_widgets:
             ch.stop_pipeline()
         for win in list(self.ext_monitor_windows.values()):
@@ -2230,6 +2674,8 @@ class ST2110MultiViewer(QMainWindow):
         self.lbl_layout.setText(self.tr_text("layout_label"))
         self.cmb_layout.setItemText(0, self.tr_text("layout_2ch"))
         self.cmb_layout.setItemText(1, self.tr_text("layout_4ch"))
+        self.btn_test_suite.setText(self.tr_text("btn_test_suite"))
+        self.btn_gst_check.setText(self.tr_text("btn_gst_check"))
         self.btn_save_preset.setText(self.tr_text("btn_save_preset"))
         self.btn_load_preset.setText(self.tr_text("btn_load_preset"))
         self.btn_stop_all.setText(self.tr_text("btn_stop_all"))
@@ -2244,6 +2690,7 @@ class ST2110MultiViewer(QMainWindow):
         self.status_bar.showMessage(self.tr_text("ready_bar", ver=gst_ver))
 
     def cleanup_all(self):
+        self.stop_embedded_test_tx()
         for ch in self.channel_widgets:
             try:
                 if hasattr(ch, "vu_timer") and ch.vu_timer:
