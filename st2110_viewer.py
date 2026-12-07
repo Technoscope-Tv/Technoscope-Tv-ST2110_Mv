@@ -82,7 +82,7 @@ try:
 except Exception:
     HAS_GI = False
 
-APP_VERSION = "v2.02"
+APP_VERSION = "v2.03"
 APP_AUTHOR = "Kamil Özgen"
 APP_BRAND = "Technoscope"
 
@@ -284,8 +284,8 @@ def create_technoscope_logo_pixmap(size: int = 58) -> QPixmap:
 # =====================================================================
 TRANSLATIONS = {
     "en": {
-        "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
-        "tool_title": "ST 2110 MultiViewer",
+        "app_title": f"2110 Monitor — {APP_BRAND} {APP_VERSION}",
+        "tool_title": "2110 Monitor",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Output Monitor",
         "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Output Monitor",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
@@ -303,7 +303,7 @@ TRANSLATIONS = {
         "vid_out_label": "Video / Card Out:",
         "vid_none": "None (Preview Only)",
         "monitor_prefix": "Monitor",
-        "sec_grid": "2. MultiViewer Channels & Routing",
+        "sec_grid": "2. 2110 Monitor Channels & Routing",
         "layout_label": "Grid:",
         "layout_2ch": "2 Channels (1x2)",
         "layout_4ch": "4 Channels (2x2)",
@@ -359,14 +359,14 @@ TRANSLATIONS = {
         "preset_loaded": "Profile loaded from {path}",
         "gst_missing_err": "GStreamer error: {err}",
         "link_open_err": "Could not open link:\n{url}",
-        "manual_title": f"{APP_BRAND} ST 2110 MultiViewer — User Manual",
+        "manual_title": f"{APP_BRAND} 2110 Monitor — User Manual",
         "manual_mode_dark": "Dark Manual",
         "manual_mode_light": "Light Manual",
         "ready_bar": f"Ready | {APP_BRAND} {APP_VERSION} | GStreamer {{ver}} | Shortcuts: 1-4 Solo, F11/DblClick Fullscreen"
     },
     "tr": {
-        "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
-        "tool_title": "ST 2110 MultiViewer",
+        "app_title": f"2110 Monitör — {APP_BRAND} {APP_VERSION}",
+        "tool_title": "2110 Monitör",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante ve Çoklu Çıkış Monitörü",
         "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante ve Çoklu Çıkış Monitörü",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
@@ -384,7 +384,7 @@ TRANSLATIONS = {
         "vid_out_label": "Video / Kart Çıkışı:",
         "vid_none": "Yok (Yalnızca Önizleme)",
         "monitor_prefix": "Monitör",
-        "sec_grid": "2. MultiViewer Kanalları ve Yönlendirme",
+        "sec_grid": "2. 2110 Monitör Kanalları ve Yönlendirme",
         "layout_label": "Izgara:",
         "layout_2ch": "2 Kanal (1x2)",
         "layout_4ch": "4 Kanal (2x2)",
@@ -440,14 +440,14 @@ TRANSLATIONS = {
         "preset_loaded": "Profil yüklendi: {path}",
         "gst_missing_err": "GStreamer hatası: {err}",
         "link_open_err": "Bağlantı açılamadı:\n{url}",
-        "manual_title": f"{APP_BRAND} ST 2110 MultiViewer — Kullanma Kılavuzu",
+        "manual_title": f"{APP_BRAND} 2110 Monitör — Kullanma Kılavuzu",
         "manual_mode_dark": "Koyu Kılavuz",
         "manual_mode_light": "Açık Kılavuz",
         "ready_bar": f"Hazır | {APP_BRAND} {APP_VERSION} | GStreamer {{ver}} | Kısayollar: 1-4 Solo, F11/Çift Tık Tam Ekran"
     },
     "de": {
-        "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
-        "tool_title": "ST 2110 MultiViewer",
+        "app_title": f"2110 Monitor — {APP_BRAND} {APP_VERSION}",
+        "tool_title": "2110 Monitor",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Ausgangsmonitor",
         "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Ausgangsmonitor",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
@@ -465,7 +465,7 @@ TRANSLATIONS = {
         "vid_out_label": "Video- / Kartenausgang:",
         "vid_none": "Kein (Nur Vorschau)",
         "monitor_prefix": "Monitor",
-        "sec_grid": "2. MultiViewer-Kanäle & Routing",
+        "sec_grid": "2. 2110 Monitor-Kanäle & Routing",
         "layout_label": "Raster:",
         "layout_2ch": "2 Kanäle (1x2)",
         "layout_4ch": "4 Kanäle (2x2)",
@@ -521,7 +521,7 @@ TRANSLATIONS = {
         "preset_loaded": "Profil geladen aus {path}",
         "gst_missing_err": "GStreamer-Fehler: {err}",
         "link_open_err": "Link konnte nicht geöffnet werden:\n{url}",
-        "manual_title": f"{APP_BRAND} ST 2110 MultiViewer — Benutzerhandbuch",
+        "manual_title": f"{APP_BRAND} 2110 Monitor — Benutzerhandbuch",
         "manual_mode_dark": "Dunkles Handbuch",
         "manual_mode_light": "Helles Handbuch",
         "ready_bar": f"Bereit | {APP_BRAND} {APP_VERSION} | GStreamer {{ver}} | Kürzel: 1-4 Solo, F11/Doppelklick Vollbild"
@@ -533,7 +533,7 @@ TRANSLATIONS = {
 # =====================================================================
 MANUAL_HTML = {
     "en": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.02) — Comprehensive User Manual</h2>
+    <h2>Technoscope 2110 Monitor (v2.03) — Comprehensive User Manual</h2>
     <h3>1. Network Card (NIC) &amp; Auto NMOS Registry</h3>
     <p>Select the network interface connected to your ST 2110 media network from <b>NIC</b>. Multicast IGMP subscriptions bind directly to the selected interface, and the <b>NMOS Registry</b> address updates automatically to match that subnet (you can also edit it manually and click <b>NMOS Scan</b> to discover IS-04 senders).</p>
     <h3>2. SDP Loading, Playback, Copying &amp; Editor</h3>
@@ -553,7 +553,7 @@ MANUAL_HTML = {
     <p>Save and restore full multi-channel SDP and solo configurations via <b>Save Profile</b> and <b>Load Profile</b>. Switch between Dark and Light mode anytime using the theme button; closing the application cleanly releases pipelines and temporary runtime directories.</p>
     """,
     "tr": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.02) — Kapsamlı Kullanma Kılavuzu</h2>
+    <h2>Technoscope 2110 Monitör (v2.03) — Kapsamlı Kullanma Kılavuzu</h2>
     <h3>1. Ağ Kartı (NIC) ve Otomatik NMOS Registry</h3>
     <p>Üst bölümdeki <b>Ağ Kartı (NIC)</b> açılır kutusundan ST 2110 yayın ağınıza bağlı kartı seçin. Multicast IGMP katılımları seçili ağ kartına bağlanır ve <b>NMOS Registry</b> adresi seçilen kartın alt ağına göre otomatik güncellenir (isterseniz adresi elle değiştirip <b>NMOS Tara</b> ile IS-04 kaynaklarını arayabilirsiniz).</p>
     <h3>2. .SDP Yükleme, Başlatma, Panoya Kopyalama ve SDP Düzenleyici</h3>
@@ -573,7 +573,7 @@ MANUAL_HTML = {
     <p>Kanal SDP'lerini ve Solo durumlarını <b>Profil Kaydet</b> ve <b>Profil Yükle</b> ile <code>.json</code> olarak saklayıp geri çağırabilirsiniz. Üstteki tema düğmesiyle Koyu ve Açık mod arasında geçiş yapabilirsiniz; uygulama kapatıldığında akışlar ve geçici çalışma klasörleri temizlenir.</p>
     """,
     "de": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.02) — Ausführliches Benutzerhandbuch</h2>
+    <h2>Technoscope 2110 Monitor (v2.03) — Ausführliches Benutzerhandbuch</h2>
     <h3>1. Netzwerkkarte (NIC) &amp; Automatische NMOS-Registry</h3>
     <p>Wählen Sie unter <b>Netzwerkkarte</b> die Schnittstelle Ihres ST-2110-Netzwerks. Multicast-IGMP nutzt diese Karte, und die <b>NMOS-Registry</b>-Adresse wird automatisch an das Subnetz angepasst (manuelle Anpassung und <b>NMOS Scan</b> für IS-04-Sender sind ebenfalls möglich).</p>
     <h3>2. .SDP Laden, Starten, Kopieren &amp; SDP-Editor</h3>
@@ -809,42 +809,60 @@ def get_network_interfaces() -> list[dict]:
         pass
     return results
 
-def get_windows_audio_outputs() -> list[str]:
-    devices: list[str] = []
+def get_windows_audio_outputs() -> list[dict]:
+    devices: list[dict] = []
+    seen_keys: set[str] = set()
 
-    def _add(name: str):
-        clean = (name or "").strip()
-        if clean and clean not in devices:
-            devices.append(clean)
+    def _add(label: str, dev_id: str | None = None, sink_factory: str = "wasapisink"):
+        clean_lbl = (label or "").strip()
+        clean_id = (dev_id or "").strip() or None
+        key = clean_id or clean_lbl
+        if clean_lbl and key not in seen_keys:
+            seen_keys.add(key)
+            devices.append({
+                "label": clean_lbl,
+                "device_id": clean_id,
+                "factory": sink_factory
+            })
 
-    # Method 1: PyQt6 QMediaDevices (works reliably on Windows when QtMultimedia is available)
-    try:
-        from PyQt6.QtMultimedia import QMediaDevices
-        for dev in QMediaDevices.audioOutputs():
-            desc = dev.description()
-            if desc:
-                _add(desc)
-    except Exception:
-        pass
-
-    # Method 2: GStreamer DeviceMonitor for Audio/Sink (captures Dante / WASAPI / DirectSound endpoints)
+    # Method 1: GStreamer DeviceMonitor (provides exact WASAPI/DirectSound device GUIDs required by GStreamer)
     if HAS_GI and Gst is not None:
         try:
             mon = Gst.DeviceMonitor()
             mon.add_filter("Audio/Sink", None)
             if mon.start():
                 for d in mon.get_devices():
-                    _add(d.get_display_name())
+                    disp = d.get_display_name()
+                    props = d.get_properties()
+                    dev_id = None
+                    factory_name = "wasapisink"
+                    if props is not None:
+                        for field_name in ("device.id", "wasapi.device.id", "directsound.device.id", "device.strid"):
+                            if props.has_field(field_name):
+                                val = props.get_string(field_name)
+                                if val:
+                                    dev_id = val
+                                    if "directsound" in field_name:
+                                        factory_name = "directsoundsink"
+                                    break
+                        if props.has_field("gst.device.provider"):
+                            prov = (props.get_string("gst.device.provider") or "").lower()
+                            if "wasapi2" in prov:
+                                factory_name = "wasapi2sink"
+                            elif "directsound" in prov:
+                                factory_name = "directsoundsink"
+                    _add(disp, dev_id, factory_name)
                 mon.stop()
         except Exception:
             pass
 
-    # Method 3: Windows CIM / PnP sound devices fallback
+    # Method 2: Windows PowerShell PnP AudioEndpoint IDs (retrieves exact WASAPI {0.0.0.00000000}.{GUID})
     if sys.platform.startswith("win"):
         try:
             ps_cmd = (
-                "Get-CimInstance Win32_SoundDevice | "
-                "Select-Object -ExpandProperty Name"
+                "Get-CimInstance Win32_PnPEntity -Filter \"PNPClass='AudioEndpoint'\" | "
+                "Where-Object { $_.Status -eq 'OK' -and $_.PNPDeviceID -like '*SWD\\MMDEVAPI\\{0.0.0.*' } | "
+                "ForEach-Object { $id = $_.PNPDeviceID -replace '^.*\\(\{0\.0\.0\.[^\\]+)$','$1'; Write-Output ($_.Name + '|' + $id) }"
             )
             out = subprocess.check_output(
                 ["powershell", "-NoProfile", "-Command", ps_cmd],
@@ -854,9 +872,22 @@ def get_windows_audio_outputs() -> list[str]:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
             )
             for line in out.splitlines():
-                _add(line)
+                if "|" in line:
+                    name_part, id_part = line.split("|", 1)
+                    _add(name_part, id_part, "wasapisink")
         except Exception:
             pass
+
+    # Method 3: PyQt6 QMediaDevices fallback
+    try:
+        from PyQt6.QtMultimedia import QMediaDevices
+        for dev in QMediaDevices.audioOutputs():
+            desc = dev.description()
+            raw_id = bytes(dev.id()).decode("utf-8", errors="ignore").strip()
+            if desc:
+                _add(desc, raw_id if raw_id.startswith("{") else None, "wasapisink")
+    except Exception:
+        pass
 
     return devices
 
@@ -1212,6 +1243,7 @@ class ChannelWidget(QFrame):
         self.pipeline = None
         self.cli_proc = None
         self._stop_event = threading.Event()
+        self._run_token = 0
         self.mode = "idle"
         self.stream_info_text = ""
         self.saved_sdp_content: str | None = None
@@ -1222,8 +1254,7 @@ class ChannelWidget(QFrame):
         self.selected_video_target: dict | None = None
 
         self._build_ui()
-        self.frame_ready.connect(self.video_surface.set_frame_rgb)
-        self.frame_ready.connect(self._forward_to_ext_monitor)
+        self.frame_ready.connect(self._on_frame_ready_ui)
         self.video_surface.double_clicked.connect(lambda: self.send_output_requested.emit(self.channel_index))
 
         self.vu_timer = QTimer(self)
@@ -1444,22 +1475,26 @@ class ChannelWidget(QFrame):
             iface_prop = f' multicast-iface="{iface_val}"'
         return f'udpsrc address={ip} port={port} auto-multicast=true{iface_prop} caps="{caps}"'
 
-    def populate_audio_choices(self, devices: list[str], default_label: str):
+    def populate_audio_choices(self, devices: list[dict], default_label: str):
         if not hasattr(self, "cmb_ch_audio"):
             return
         prev = self.selected_audio_device
+        prev_key = prev.get("device_id") or prev.get("label") if isinstance(prev, dict) else prev
         self.cmb_ch_audio.blockSignals(True)
         self.cmb_ch_audio.clear()
         self.cmb_ch_audio.addItem(default_label, None)
+        matched = False
         for dev in devices:
-            self.cmb_ch_audio.addItem(dev, dev)
-        if prev:
-            idx = self.cmb_ch_audio.findData(prev)
-            if idx >= 0:
-                self.cmb_ch_audio.setCurrentIndex(idx)
-            else:
-                self.cmb_ch_audio.addItem(prev, prev)
+            lbl = dev["label"] if isinstance(dev, dict) else str(dev)
+            self.cmb_ch_audio.addItem(lbl, dev)
+            dev_key = (dev.get("device_id") or dev.get("label")) if isinstance(dev, dict) else str(dev)
+            if prev_key and dev_key == prev_key:
                 self.cmb_ch_audio.setCurrentIndex(self.cmb_ch_audio.count() - 1)
+                matched = True
+        if prev_key and not matched:
+            lbl = prev.get("label", str(prev_key)) if isinstance(prev, dict) else str(prev_key)
+            self.cmb_ch_audio.addItem(lbl, prev)
+            self.cmb_ch_audio.setCurrentIndex(self.cmb_ch_audio.count() - 1)
         self.cmb_ch_audio.blockSignals(False)
 
     def populate_video_choices(self, targets: list[dict], none_label: str):
@@ -1492,7 +1527,7 @@ class ChannelWidget(QFrame):
         if self.mode in ("playing", "test"):
             self._restart_for_audio_change()
 
-    def _effective_audio_device(self) -> str | None:
+    def _effective_audio_device(self):
         if self.selected_audio_device:
             return self.selected_audio_device
         return self.main_window.get_selected_audio_device()
@@ -1505,12 +1540,31 @@ class ChannelWidget(QFrame):
 
     def _audio_sink_chain(self) -> str:
         if not self._should_play_audio():
-            return "fakesink sync=false"
+            return "fakesink sync=false async=false"
         audio_dev = self._effective_audio_device()
         if audio_dev and sys.platform.startswith("win"):
-            safe_dev = audio_dev.replace('"', "")
-            return f'audioconvert ! audioresample ! level interval=50000000 ! wasapisink device="{safe_dev}" sync=false'
-        return "audioconvert ! audioresample ! level interval=50000000 ! autoaudiosink sync=false"
+            if isinstance(audio_dev, dict):
+                dev_id = audio_dev.get("device_id")
+                factory = audio_dev.get("factory", "wasapisink")
+                if dev_id:
+                    safe_id = dev_id.replace('"', "")
+                    return (
+                        f'queue max-size-buffers=8 leaky=downstream ! '
+                        f'audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! '
+                        f'level interval=50000000 ! {factory} device="{safe_id}" sync=false async=false'
+                    )
+            elif isinstance(audio_dev, str) and audio_dev.startswith("{"):
+                safe_id = audio_dev.replace('"', "")
+                return (
+                    f'queue max-size-buffers=8 leaky=downstream ! '
+                    f'audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! '
+                    f'level interval=50000000 ! wasapisink device="{safe_id}" sync=false async=false'
+                )
+        return (
+            "queue max-size-buffers=8 leaky=downstream ! "
+            "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! "
+            "level interval=50000000 ! autoaudiosink sync=false async=false"
+        )
 
     def _resolve_card_output_caps(self, width: int, height: int) -> tuple[int, int]:
         target = self._effective_video_target()
@@ -1656,10 +1710,14 @@ class ChannelWidget(QFrame):
                 return p
         return None
 
-    def _on_new_sample(self, sink):
+    def _on_new_sample(self, sink, token: int = -1):
+        if self._stop_event.is_set() or (token != -1 and token != self._run_token):
+            return Gst.FlowReturn.FLUSHING
         sample = sink.emit("pull-sample")
         if sample is None:
             return Gst.FlowReturn.OK
+        if self._stop_event.is_set() or (token != -1 and token != self._run_token):
+            return Gst.FlowReturn.FLUSHING
         buf = sample.get_buffer()
         caps = sample.get_caps()
         if buf and caps:
@@ -1669,17 +1727,20 @@ class ChannelWidget(QFrame):
             ok, map_info = buf.map(Gst.MapFlags.READ)
             if ok:
                 try:
-                    self.frame_ready.emit(bytes(map_info.data), int(w), int(h))
+                    if not self._stop_event.is_set() and (token == -1 or token == self._run_token):
+                        self.frame_ready.emit(bytes(map_info.data), int(w), int(h))
                 finally:
                     buf.unmap(map_info)
         return Gst.FlowReturn.OK
 
-    def _cli_stdout_reader(self, proc: subprocess.Popen, stop_evt: threading.Event):
+    def _cli_stdout_reader(self, proc: subprocess.Popen, stop_evt: threading.Event, token: int):
         frame_bytes = self.PREVIEW_W * self.PREVIEW_H * 3
         try:
-            while not stop_evt.is_set() and proc.poll() is None:
+            while not stop_evt.is_set() and token == self._run_token and proc.poll() is None:
                 chunk = proc.stdout.read(frame_bytes)
                 if not chunk or len(chunk) < frame_bytes:
+                    break
+                if stop_evt.is_set() or token != self._run_token:
                     break
                 self.frame_ready.emit(chunk, self.PREVIEW_W, self.PREVIEW_H)
         except Exception:
@@ -1687,6 +1748,8 @@ class ChannelWidget(QFrame):
 
     def _launch_pipeline(self, gi_pipeline_str: str, cli_pipeline_str: str, mode: str):
         self._last_error_text = ""
+        self._run_token += 1
+        token = self._run_token
         self._stop_event.clear()
 
         if HAS_GI and Gst is not None:
@@ -1701,7 +1764,7 @@ class ChannelWidget(QFrame):
 
             vsink = self.pipeline.get_by_name("vsink")
             if vsink is not None:
-                vsink.connect("new-sample", self._on_new_sample)
+                vsink.connect("new-sample", lambda sink, t=token: self._on_new_sample(sink, t))
 
             bus = self.pipeline.get_bus()
             bus.add_signal_watch()
@@ -1728,10 +1791,13 @@ class ChannelWidget(QFrame):
             return
 
         try:
+            import shlex
             creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            cli_args = [gst_cli, "-q"] + shlex.split(cli_pipeline_str, posix=False)
+            cli_args = [a[1:-1] if (len(a) >= 2 and a[0] == '"' and a[-1] == '"') else a for a in cli_args]
             self.cli_proc = subprocess.Popen(
-                f'"{gst_cli}" -q {cli_pipeline_str}',
-                shell=True,
+                cli_args,
+                shell=False,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 bufsize=self.PREVIEW_W * self.PREVIEW_H * 3 * 2,
@@ -1739,7 +1805,7 @@ class ChannelWidget(QFrame):
             )
             threading.Thread(
                 target=self._cli_stdout_reader,
-                args=(self.cli_proc, self._stop_event),
+                args=(self.cli_proc, self._stop_event, token),
                 daemon=True
             ).start()
             self.current_levels = (-18.0, -18.0) if self.solo_enabled else (-60.0, -60.0)
@@ -1772,29 +1838,64 @@ class ChannelWidget(QFrame):
         else:
             self.vu_meter.reset()
 
+    def _on_frame_ready_ui(self, raw_bytes: bytes, width: int, height: int):
+        if self._stop_event.is_set() or self.mode == "idle":
+            return
+        self.video_surface.set_frame_rgb(raw_bytes, width, height)
+        self._forward_to_ext_monitor(raw_bytes, width, height)
+
     def stop_pipeline(self):
+        self._run_token += 1
         self._stop_event.set()
+        self.mode = "idle"
+
         if self.pipeline and HAS_GI and Gst is not None:
             try:
+                vsink = self.pipeline.get_by_name("vsink")
+                if vsink is not None:
+                    vsink.set_property("emit-signals", False)
                 bus = self.pipeline.get_bus()
                 if bus:
                     bus.remove_signal_watch()
                 self.pipeline.set_state(Gst.State.NULL)
+                self.pipeline.get_state(250 * Gst.MSECOND)
             except Exception:
                 pass
             self.pipeline = None
+
         if self.cli_proc:
+            proc = self.cli_proc
+            self.cli_proc = None
             try:
-                self.cli_proc.terminate()
-                self.cli_proc.wait(timeout=0.5)
+                if proc.stdout:
+                    proc.stdout.close()
             except Exception:
                 pass
-            self.cli_proc = None
+            try:
+                proc.terminate()
+                proc.wait(timeout=0.3)
+            except Exception:
+                if sys.platform.startswith("win"):
+                    try:
+                        subprocess.run(
+                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                        )
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+
         self.video_surface.clear_frame()
+        self.video_surface.repaint()
         self._last_error_text = ""
         self.current_levels = (-60.0, -60.0)
         self.vu_meter.reset()
-        self.mode = "idle"
         self._refresh_status_label()
 
 # =====================================================================
@@ -2116,7 +2217,8 @@ class ST2110MultiViewer(QMainWindow):
         self.cmb_audio_out.clear()
         self.cmb_audio_out.addItem(self.tr_text("audio_auto"), None)
         for dev in devs:
-            self.cmb_audio_out.addItem(dev, dev)
+            lbl = dev["label"] if isinstance(dev, dict) else str(dev)
+            self.cmb_audio_out.addItem(lbl, dev)
         for ch in getattr(self, "channel_widgets", []):
             ch.populate_audio_choices(devs, self.tr_text("audio_auto"))
 
