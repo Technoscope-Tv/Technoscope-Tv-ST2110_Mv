@@ -2,56 +2,15 @@ import sys
 import os
 import re
 import json
+import shlex
+import locale
 import subprocess
 import shutil
 import threading
+import time
 import atexit
 import base64
 import requests
-
-# =====================================================================
-# PYINSTALLER / WINDOWS GSTREAMER RUNTIME BOOTSTRAP
-# =====================================================================
-def _setup_gstreamer_env():
-    base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-    gst_root = os.environ.get("GSTREAMER_1_0_ROOT_MSVC_X86_64", r"C:\gstreamer\1.0\msvc_x86_64")
-
-    candidate_bins = [
-        base_dir,
-        os.path.join(gst_root, "bin"),
-        r"C:\gstreamer\1.0\msvc_x86_64\bin",
-        r"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin",
-    ]
-    for b in candidate_bins:
-        if os.path.isdir(b):
-            os.environ["PATH"] = b + os.pathsep + os.environ.get("PATH", "")
-            if hasattr(os, "add_dll_directory"):
-                try:
-                    os.add_dll_directory(b)
-                except Exception:
-                    pass
-
-    candidate_plugins = [
-        os.path.join(base_dir, "gst_plugins"),
-        os.path.join(gst_root, "lib", "gstreamer-1.0"),
-        r"C:\gstreamer\1.0\msvc_x86_64\lib\gstreamer-1.0",
-    ]
-    for p in candidate_plugins:
-        if os.path.isdir(p):
-            os.environ["GST_PLUGIN_PATH"] = p
-            break
-
-    candidate_typelibs = [
-        os.path.join(base_dir, "gi_typelibs"),
-        os.path.join(gst_root, "lib", "girepository-1.0"),
-        r"C:\gstreamer\1.0\msvc_x86_64\lib\girepository-1.0",
-    ]
-    for t in candidate_typelibs:
-        if os.path.isdir(t):
-            os.environ["GI_TYPELIB_PATH"] = t
-            break
-
-_setup_gstreamer_env()
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -67,20 +26,131 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtNetwork import QNetworkInterface, QAbstractSocket
 
-HAS_GI = False
-Gst = None
-GstVideo = None
-try:
-    import gi
-    gi.require_version('Gst', '1.0')
-    gi.require_version('GstVideo', '1.0')
-    from gi.repository import Gst as _Gst, GstVideo as _GstVideo
-    _Gst.init(None)
-    Gst = _Gst
-    GstVideo = _GstVideo
-    HAS_GI = True
-except Exception:
-    HAS_GI = False
+# =====================================================================
+# GSTREAMER RUNTIME (CLI MODE)
+# The EXE does not bundle GStreamer / PyGObject. It drives the GStreamer
+# installed on the PC (gst-launch / gst-device-monitor / gst-inspect) as
+# child processes. Children are started WITHOUT a shell, so terminate()
+# really stops gst-launch (shell=True only killed cmd.exe before).
+# =====================================================================
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_GST_TOOL_CACHE: dict = {}
+
+
+def _gst_bin_candidates() -> list[str]:
+    dirs = []
+    for var in ("GSTREAMER_1_0_ROOT_MSVC_X86_64", "GSTREAMER_1_0_ROOT_X86_64"):
+        root = os.environ.get(var)
+        if root:
+            dirs.append(os.path.join(root, "bin"))
+    dirs += [
+        r"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin",
+        r"C:\gstreamer\1.0\msvc_x86_64\bin",
+    ]
+    return dirs
+
+
+def clear_gst_tool_cache():
+    _GST_TOOL_CACHE.clear()
+
+
+def find_gst_tool(name: str) -> str | None:
+    """name: 'gst-launch-1.0', 'gst-device-monitor-1.0', 'gst-inspect-1.0'"""
+    if name in _GST_TOOL_CACHE:
+        return _GST_TOOL_CACHE[name]
+    exe = shutil.which(name + ".exe") or shutil.which(name)
+    if not exe:
+        for d in _gst_bin_candidates():
+            p = os.path.join(d, name + ".exe")
+            if os.path.isfile(p):
+                exe = p
+                break
+    _GST_TOOL_CACHE[name] = exe
+    return exe
+
+
+def _decode_bytes(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode(locale.getpreferredencoding(False) or "latin-1", "replace")
+
+
+def child_env() -> dict:
+    """Environment for GStreamer children: never let them see the PyInstaller
+    extraction folder (_MEIxxxx) on PATH, otherwise they load DLLs from it and
+    keep the temp folder locked after the app exits."""
+    env = os.environ.copy()
+    parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        mp = os.path.normcase(os.path.abspath(meipass))
+        parts = [p for p in parts if not os.path.normcase(os.path.abspath(p)).startswith(mp)]
+    gst = find_gst_tool("gst-launch-1.0")
+    if gst:
+        gst_bin = os.path.dirname(gst)
+        if gst_bin not in parts:
+            parts.insert(0, gst_bin)
+    env["PATH"] = os.pathsep.join(parts)
+    for k in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
+        env.pop(k, None)
+    return env
+
+
+def popen_gst(argv: list[str], **kw) -> subprocess.Popen:
+    return subprocess.Popen(
+        argv, env=child_env(), stdin=subprocess.DEVNULL,
+        creationflags=CREATE_NO_WINDOW, **kw
+    )
+
+
+def run_gst_tool(argv: list[str], timeout: float = 8.0) -> tuple[int, str]:
+    try:
+        r = subprocess.run(
+            argv, env=child_env(), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=timeout, creationflags=CREATE_NO_WINDOW
+        )
+        return r.returncode, _decode_bytes(r.stdout or b"")
+    except Exception:
+        return -1, ""
+
+
+def kill_proc(proc: subprocess.Popen | None):
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=1.0)
+    except Exception:
+        pass
+
+
+def gst_launch_argv(pipeline: str, flags=("-q",), raw_tokens: dict | None = None) -> list[str] | None:
+    """Split a gst-launch pipeline like a shell would (quotes removed) and
+    build an argv list. raw_tokens replaces placeholder tokens verbatim
+    (used for WASAPI device ids, which must reach GStreamer untouched)."""
+    exe = find_gst_tool("gst-launch-1.0")
+    if not exe:
+        return None
+    tokens = shlex.split(pipeline, posix=True)
+    if raw_tokens:
+        tokens = [raw_tokens.get(t, t) for t in tokens]
+    return [exe, *flags, *tokens]
+
+
+def get_gst_version() -> str | None:
+    exe = find_gst_tool("gst-launch-1.0")
+    if not exe:
+        return None
+    _rc, out = run_gst_tool([exe, "--version"], timeout=5.0)
+    m = re.search(r"GStreamer\s+(\d+\.\d+\.\d+)", out)
+    return m.group(1) if m else "?"
 
 APP_VERSION = "v2.03"
 APP_AUTHOR = "Kamil Özgen"
@@ -170,6 +240,16 @@ EMBEDDED_SDP_FILES = {
         "c=IN IP4 239.100.2.2/64\n"
         "a=rtpmap:98 L24/48000/2\n"
     ),
+    "07_Video_HD_720p25_1GbE.sdp": (
+        "v=0\n"
+        "o=- 1007 1 IN IP4 192.168.10.25\n"
+        "s=Technoscope Video HD 720p25 (1GbE)\n"
+        "t=0 0\n"
+        "m=video 5010 RTP/AVP 96\n"
+        "c=IN IP4 239.100.1.2/64\n"
+        "a=rtpmap:96 raw/90000\n"
+        "a=fmtp:96 sampling=YCbCr-4:2:2; width=1280; height=720; depth=8; exactframerate=25\n"
+    ),
 }
 
 EMBEDDED_TEST_PROFILES = [
@@ -253,17 +333,37 @@ EMBEDDED_TEST_PROFILES = [
         ),
         "sdp": EMBEDDED_SDP_FILES["06_Birlesik_UHD_Video_Ses1_Ses2.sdp"],
     },
+    {
+        "id": "video_720p25",
+        "bat_name": "06_Baslat_Video_720p25_1GbE.bat",
+        "label_en": "6. Video Only — 720p25 (fits 1 GbE, ~370 Mbps)",
+        "label_tr": "6. Sadece Video — 720p25 (1 GbE icin, ~370 Mbps)",
+        "label_de": "6. Nur Video — 720p25 (passt in 1 GbE, ~370 Mbps)",
+        "pipeline": (
+            "videotestsrc pattern=smpte is-live=true ! "
+            "video/x-raw,format=UYVY,width=1280,height=720,framerate=25/1 ! "
+            "rtpvrawpay pt=96 ! udpsink host=239.100.1.2 port=5010 auto-multicast=true"
+        ),
+        "sdp": EMBEDDED_SDP_FILES["07_Video_HD_720p25_1GbE.sdp"],
+    },
 ]
 
 def build_embedded_bat_content(profile: dict) -> str:
-    return (
-        "@echo off\r\n"
-        f"title Technoscope ST 2110 - {profile['label_tr']}\r\n"
-        f"echo {profile['label_tr']} baslatiliyor...\r\n"
-        "echo Durdurmak icin Ctrl+C tuslarina basin veya pencereyi kapatin.\r\n"
-        f'"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe" -v {profile["pipeline"]}\r\n'
-        "pause\r\n"
-    )
+    gst_pf = r"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe"
+    gst_c = r"C:\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe"
+    lines = [
+        "@echo off",
+        f"title Technoscope ST 2110 - {profile['label_tr']}",
+        'set "GST=gst-launch-1.0.exe"',
+        f'if exist "{gst_c}" set "GST={gst_c}"',
+        f'if exist "{gst_pf}" set "GST={gst_pf}"',
+        r'if defined GSTREAMER_1_0_ROOT_MSVC_X86_64 if exist "%GSTREAMER_1_0_ROOT_MSVC_X86_64%bin\gst-launch-1.0.exe" set "GST=%GSTREAMER_1_0_ROOT_MSVC_X86_64%bin\gst-launch-1.0.exe"',
+        f"echo {profile['label_tr']} baslatiliyor...",
+        "echo Durdurmak icin Ctrl+C tuslarina basin veya pencereyi kapatin.",
+        f'"%GST%" -v {profile["pipeline"]}',
+        "pause",
+    ]
+    return "\r\n".join(lines) + "\r\n"
 
 
 # =====================================================================
@@ -284,8 +384,8 @@ def create_technoscope_logo_pixmap(size: int = 58) -> QPixmap:
 # =====================================================================
 TRANSLATIONS = {
     "en": {
-        "app_title": f"2110 Monitor — {APP_BRAND} {APP_VERSION}",
-        "tool_title": "2110 Monitor",
+        "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
+        "tool_title": "ST 2110 MultiViewer",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Output Monitor",
         "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Output Monitor",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
@@ -303,7 +403,7 @@ TRANSLATIONS = {
         "vid_out_label": "Video / Card Out:",
         "vid_none": "None (Preview Only)",
         "monitor_prefix": "Monitor",
-        "sec_grid": "2. 2110 Monitor Channels & Routing",
+        "sec_grid": "2. MultiViewer Channels & Routing",
         "layout_label": "Grid:",
         "layout_2ch": "2 Channels (1x2)",
         "layout_4ch": "4 Channels (2x2)",
@@ -321,18 +421,19 @@ TRANSLATIONS = {
         "btn_safe": "Safe",
         "btn_send_out": "Send Out",
                 "ch_audio_out": "Audio Out:",
+        "ch_astream": "Stream:",
         "ch_vid_out": "Video Out:",
         "btn_test_suite": "Test Suite & SDP",
         "btn_gst_check": "GStreamer Setup",
         "suite_title": "Embedded ST 2110 Test Generator, SDP Exporter & GStreamer Setup",
-        "suite_desc": "Run the 5 built-in multicast test transmitters directly without external .bat files, export .BAT + .SDP files to any folder, or verify GStreamer runtime.",
+        "suite_desc": "Run the 6 built-in multicast test transmitters directly without external .bat files, export .BAT + .SDP files to any folder, or verify GStreamer runtime.",
         "btn_run_tx": "Start Stream",
         "btn_stop_tx": "Stop Stream",
         "btn_load_to_ch": "Load Matching SDP to Selected CH",
-        "btn_export_pack": "Export All 5 .BAT + .SDP Files...",
+        "btn_export_pack": "Export All .BAT + .SDP Files...",
         "tx_running": "TRANSMITTING: {name}",
         "tx_stopped": "Test transmitter stopped.",
-        "pack_exported": "Exported 5 .BAT and 6 .SDP files to: {folder}",
+        "pack_exported": "Exported {bats} .BAT and {sdps} .SDP files to: {folder}",
         "gst_ok_msg": "GStreamer runtime is installed and ready:\n{path}",
         "gst_missing_prompt": "GStreamer runtime was not found on this PC.\n\nWould you like to open the official GStreamer download page to download and install the MSVC 64-bit runtime?",
         "status_idle": "IDLE — No Signal",
@@ -359,14 +460,14 @@ TRANSLATIONS = {
         "preset_loaded": "Profile loaded from {path}",
         "gst_missing_err": "GStreamer error: {err}",
         "link_open_err": "Could not open link:\n{url}",
-        "manual_title": f"{APP_BRAND} 2110 Monitor — User Manual",
+        "manual_title": f"{APP_BRAND} ST 2110 MultiViewer — User Manual",
         "manual_mode_dark": "Dark Manual",
         "manual_mode_light": "Light Manual",
         "ready_bar": f"Ready | {APP_BRAND} {APP_VERSION} | GStreamer {{ver}} | Shortcuts: 1-4 Solo, F11/DblClick Fullscreen"
     },
     "tr": {
-        "app_title": f"2110 Monitör — {APP_BRAND} {APP_VERSION}",
-        "tool_title": "2110 Monitör",
+        "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
+        "tool_title": "ST 2110 MultiViewer",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante ve Çoklu Çıkış Monitörü",
         "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante ve Çoklu Çıkış Monitörü",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
@@ -384,7 +485,7 @@ TRANSLATIONS = {
         "vid_out_label": "Video / Kart Çıkışı:",
         "vid_none": "Yok (Yalnızca Önizleme)",
         "monitor_prefix": "Monitör",
-        "sec_grid": "2. 2110 Monitör Kanalları ve Yönlendirme",
+        "sec_grid": "2. MultiViewer Kanalları ve Yönlendirme",
         "layout_label": "Izgara:",
         "layout_2ch": "2 Kanal (1x2)",
         "layout_4ch": "4 Kanal (2x2)",
@@ -402,18 +503,19 @@ TRANSLATIONS = {
         "btn_safe": "Safe",
         "btn_send_out": "Çıkışa Ver",
                 "ch_audio_out": "Ses Çıkışı:",
+        "ch_astream": "Akış:",
         "ch_vid_out": "Video Out:",
         "btn_test_suite": "Test Paketi & SDP",
         "btn_gst_check": "GStreamer Kurulum",
         "suite_title": "Gömülü ST 2110 Test Üreteci, SDP Kopyalayıcı ve GStreamer Kurulumu",
-        "suite_desc": "Harici .bat dosyasına ihtiyaç duymadan 5 gömülü test yayınını doğrudan başlatın, tüm .BAT + .SDP dosyalarını istediğiniz klasöre çıkarın veya GStreamer kurulumunu doğrulayın.",
+        "suite_desc": "Harici .bat dosyasına ihtiyaç duymadan 6 gömülü test yayınını doğrudan başlatın, tüm .BAT + .SDP dosyalarını istediğiniz klasöre çıkarın veya GStreamer kurulumunu doğrulayın.",
         "btn_run_tx": "Yayını Başlat",
         "btn_stop_tx": "Yayını Durdur",
         "btn_load_to_ch": "Uyumlu SDP'yi Seçili Kanala Yükle",
-        "btn_export_pack": "5 .BAT + 6 .SDP Dosyasını Klasöre Çıkar...",
+        "btn_export_pack": "Tüm .BAT + .SDP Dosyalarını Klasöre Çıkar...",
         "tx_running": "YAYINDA: {name}",
         "tx_stopped": "Test yayını durduruldu.",
-        "pack_exported": "5 adet .BAT ve 6 adet .SDP dosyası kopyalandı: {folder}",
+        "pack_exported": "{bats} adet .BAT ve {sdps} adet .SDP dosyası kopyalandı: {folder}",
         "gst_ok_msg": "GStreamer kurulu ve kullanıma hazır:\n{path}",
         "gst_missing_prompt": "Bu bilgisayarda GStreamer kurulu bulunamadı.\n\nKurulum dosyasını indirmek için resmi GStreamer indirme sayfasını tarayıcıda açmak ister misiniz?",
         "status_idle": "BOŞTA — Sinyal Yok",
@@ -440,14 +542,14 @@ TRANSLATIONS = {
         "preset_loaded": "Profil yüklendi: {path}",
         "gst_missing_err": "GStreamer hatası: {err}",
         "link_open_err": "Bağlantı açılamadı:\n{url}",
-        "manual_title": f"{APP_BRAND} 2110 Monitör — Kullanma Kılavuzu",
+        "manual_title": f"{APP_BRAND} ST 2110 MultiViewer — Kullanma Kılavuzu",
         "manual_mode_dark": "Koyu Kılavuz",
         "manual_mode_light": "Açık Kılavuz",
         "ready_bar": f"Hazır | {APP_BRAND} {APP_VERSION} | GStreamer {{ver}} | Kısayollar: 1-4 Solo, F11/Çift Tık Tam Ekran"
     },
     "de": {
-        "app_title": f"2110 Monitor — {APP_BRAND} {APP_VERSION}",
-        "tool_title": "2110 Monitor",
+        "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
+        "tool_title": "ST 2110 MultiViewer",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Ausgangsmonitor",
         "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Ausgangsmonitor",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
@@ -465,7 +567,7 @@ TRANSLATIONS = {
         "vid_out_label": "Video- / Kartenausgang:",
         "vid_none": "Kein (Nur Vorschau)",
         "monitor_prefix": "Monitor",
-        "sec_grid": "2. 2110 Monitor-Kanäle & Routing",
+        "sec_grid": "2. MultiViewer-Kanäle & Routing",
         "layout_label": "Raster:",
         "layout_2ch": "2 Kanäle (1x2)",
         "layout_4ch": "4 Kanäle (2x2)",
@@ -483,18 +585,19 @@ TRANSLATIONS = {
         "btn_safe": "Safe",
         "btn_send_out": "Ausgeben",
                 "ch_audio_out": "Audio-Ausgang:",
+        "ch_astream": "Stream:",
         "ch_vid_out": "Video Out:",
         "btn_test_suite": "Test-Suite & SDP",
         "btn_gst_check": "GStreamer-Setup",
         "suite_title": "Integrierter ST 2110 Testgenerator, SDP-Export & GStreamer-Setup",
-        "suite_desc": "Starten Sie die 5 integrierten Multicast-Teststreams direkt ohne externe .bat-Dateien, exportieren Sie .BAT + .SDP-Dateien oder prüfen Sie GStreamer.",
+        "suite_desc": "Starten Sie die 6 integrierten Multicast-Teststreams direkt ohne externe .bat-Dateien, exportieren Sie .BAT + .SDP-Dateien oder prüfen Sie GStreamer.",
         "btn_run_tx": "Stream starten",
         "btn_stop_tx": "Stream stoppen",
         "btn_load_to_ch": "Passendes SDP in gewählten Kanal laden",
-        "btn_export_pack": "Alle 5 .BAT + 6 .SDP Dateien exportieren...",
+        "btn_export_pack": "Alle .BAT + .SDP Dateien exportieren...",
         "tx_running": "SENDET: {name}",
         "tx_stopped": "Test-Sender gestoppt.",
-        "pack_exported": "5 .BAT- und 6 .SDP-Dateien exportiert nach: {folder}",
+        "pack_exported": "{bats} .BAT- und {sdps} .SDP-Dateien exportiert nach: {folder}",
         "gst_ok_msg": "GStreamer-Runtime ist installiert und bereit:\n{path}",
         "gst_missing_prompt": "GStreamer wurde auf diesem PC nicht gefunden.\n\nMöchten Sie die offizielle GStreamer-Downloadseite im Browser öffnen?",
         "status_idle": "BEREIT — Kein Signal",
@@ -521,7 +624,7 @@ TRANSLATIONS = {
         "preset_loaded": "Profil geladen aus {path}",
         "gst_missing_err": "GStreamer-Fehler: {err}",
         "link_open_err": "Link konnte nicht geöffnet werden:\n{url}",
-        "manual_title": f"{APP_BRAND} 2110 Monitor — Benutzerhandbuch",
+        "manual_title": f"{APP_BRAND} ST 2110 MultiViewer — Benutzerhandbuch",
         "manual_mode_dark": "Dunkles Handbuch",
         "manual_mode_light": "Helles Handbuch",
         "ready_bar": f"Bereit | {APP_BRAND} {APP_VERSION} | GStreamer {{ver}} | Kürzel: 1-4 Solo, F11/Doppelklick Vollbild"
@@ -533,7 +636,7 @@ TRANSLATIONS = {
 # =====================================================================
 MANUAL_HTML = {
     "en": """
-    <h2>Technoscope 2110 Monitor (v2.03) — Comprehensive User Manual</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.03) — Comprehensive User Manual</h2>
     <h3>1. Network Card (NIC) &amp; Auto NMOS Registry</h3>
     <p>Select the network interface connected to your ST 2110 media network from <b>NIC</b>. Multicast IGMP subscriptions bind directly to the selected interface, and the <b>NMOS Registry</b> address updates automatically to match that subnet (you can also edit it manually and click <b>NMOS Scan</b> to discover IS-04 senders).</p>
     <h3>2. SDP Loading, Playback, Copying &amp; Editor</h3>
@@ -553,7 +656,7 @@ MANUAL_HTML = {
     <p>Save and restore full multi-channel SDP and solo configurations via <b>Save Profile</b> and <b>Load Profile</b>. Switch between Dark and Light mode anytime using the theme button; closing the application cleanly releases pipelines and temporary runtime directories.</p>
     """,
     "tr": """
-    <h2>Technoscope 2110 Monitör (v2.03) — Kapsamlı Kullanma Kılavuzu</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.03) — Kapsamlı Kullanma Kılavuzu</h2>
     <h3>1. Ağ Kartı (NIC) ve Otomatik NMOS Registry</h3>
     <p>Üst bölümdeki <b>Ağ Kartı (NIC)</b> açılır kutusundan ST 2110 yayın ağınıza bağlı kartı seçin. Multicast IGMP katılımları seçili ağ kartına bağlanır ve <b>NMOS Registry</b> adresi seçilen kartın alt ağına göre otomatik güncellenir (isterseniz adresi elle değiştirip <b>NMOS Tara</b> ile IS-04 kaynaklarını arayabilirsiniz).</p>
     <h3>2. .SDP Yükleme, Başlatma, Panoya Kopyalama ve SDP Düzenleyici</h3>
@@ -573,7 +676,7 @@ MANUAL_HTML = {
     <p>Kanal SDP'lerini ve Solo durumlarını <b>Profil Kaydet</b> ve <b>Profil Yükle</b> ile <code>.json</code> olarak saklayıp geri çağırabilirsiniz. Üstteki tema düğmesiyle Koyu ve Açık mod arasında geçiş yapabilirsiniz; uygulama kapatıldığında akışlar ve geçici çalışma klasörleri temizlenir.</p>
     """,
     "de": """
-    <h2>Technoscope 2110 Monitor (v2.03) — Ausführliches Benutzerhandbuch</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.03) — Ausführliches Benutzerhandbuch</h2>
     <h3>1. Netzwerkkarte (NIC) &amp; Automatische NMOS-Registry</h3>
     <p>Wählen Sie unter <b>Netzwerkkarte</b> die Schnittstelle Ihres ST-2110-Netzwerks. Multicast-IGMP nutzt diese Karte, und die <b>NMOS-Registry</b>-Adresse wird automatisch an das Subnetz angepasst (manuelle Anpassung und <b>NMOS Scan</b> für IS-04-Sender sind ebenfalls möglich).</p>
     <h3>2. .SDP Laden, Starten, Kopieren &amp; SDP-Editor</h3>
@@ -803,154 +906,92 @@ def get_network_interfaces() -> list[dict]:
                             "label": f"{human_name} ({ip_str})",
                             "ip": ip_str,
                             "human_name": human_name,
+                            "sys_name": iface.name(),
                             "suggested_nmos": suggested_nmos
                         })
     except Exception:
         pass
     return results
 
-def get_windows_audio_outputs() -> list[dict]:
-    devices: list[dict] = []
-    seen_keys: set[str] = set()
+_AUDIO_DEV_CACHE: list[dict] | None = None
+_VIDEO_CARD_CACHE: list[dict] | None = None
+_SINK_PRIORITY = {"wasapi2sink": 0, "wasapisink": 1, "directsoundsink": 2}
+_LAUNCH_DEVICE_RE = re.compile(r'!\s*(\w+sink)\b[^\n]*?\bdevice="([^"]+)"')
+_NAME_RE = re.compile(r"^\s*name\s*:\s*(.+?)\s*$", re.M)
 
-    def _add(label: str, dev_id: str | None = None, sink_factory: str = "wasapisink"):
-        clean_lbl = (label or "").strip()
-        clean_id = (dev_id or "").strip() or None
-        key = clean_id or clean_lbl
-        if clean_lbl and key not in seen_keys:
-            seen_keys.add(key)
-            devices.append({
-                "label": clean_lbl,
-                "device_id": clean_id,
-                "factory": sink_factory
-            })
 
-    # Method 1: GStreamer DeviceMonitor (provides exact WASAPI/DirectSound device GUIDs required by GStreamer)
-    if HAS_GI and Gst is not None:
-        try:
-            mon = Gst.DeviceMonitor()
-            mon.add_filter("Audio/Sink", None)
-            if mon.start():
-                for d in mon.get_devices():
-                    disp = d.get_display_name()
-                    props = d.get_properties()
-                    dev_id = None
-                    factory_name = "wasapisink"
-                    if props is not None:
-                        for field_name in ("device.id", "wasapi.device.id", "directsound.device.id", "device.strid"):
-                            if props.has_field(field_name):
-                                val = props.get_string(field_name)
-                                if val:
-                                    dev_id = val
-                                    if "directsound" in field_name:
-                                        factory_name = "directsoundsink"
-                                    break
-                        if props.has_field("gst.device.provider"):
-                            prov = (props.get_string("gst.device.provider") or "").lower()
-                            if "wasapi2" in prov:
-                                factory_name = "wasapi2sink"
-                            elif "directsound" in prov:
-                                factory_name = "directsoundsink"
-                    _add(disp, dev_id, factory_name)
-                mon.stop()
-        except Exception:
-            pass
+def _device_monitor_blocks(dev_class: str) -> list[str]:
+    exe = find_gst_tool("gst-device-monitor-1.0")
+    if not exe:
+        return []
+    _rc, out = run_gst_tool([exe, dev_class], timeout=12.0)
+    return out.split("Device found:")[1:]
 
-    # Method 2: Windows PowerShell PnP AudioEndpoint IDs (retrieves exact WASAPI {0.0.0.00000000}.{GUID})
-    if sys.platform.startswith("win"):
-        try:
-            ps_cmd = (
-                "Get-CimInstance Win32_PnPEntity -Filter \"PNPClass='AudioEndpoint'\" | "
-                "Where-Object { $_.Status -eq 'OK' -and $_.PNPDeviceID -like '*SWD\\MMDEVAPI\\{0.0.0.*' } | "
-                "ForEach-Object { $id = $_.PNPDeviceID -replace '^.*\\(\{0\.0\.0\.[^\\]+)$','$1'; Write-Output ($_.Name + '|' + $id) }"
-            )
-            out = subprocess.check_output(
-                ["powershell", "-NoProfile", "-Command", ps_cmd],
-                text=True,
-                stderr=subprocess.DEVNULL,
-                timeout=3.0,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            )
-            for line in out.splitlines():
-                if "|" in line:
-                    name_part, id_part = line.split("|", 1)
-                    _add(name_part, id_part, "wasapisink")
-        except Exception:
-            pass
 
-    # Method 3: PyQt6 QMediaDevices fallback
-    try:
-        from PyQt6.QtMultimedia import QMediaDevices
-        for dev in QMediaDevices.audioOutputs():
-            desc = dev.description()
-            raw_id = bytes(dev.id()).decode("utf-8", errors="ignore").strip()
-            if desc:
-                _add(desc, raw_id if raw_id.startswith("{") else None, "wasapisink")
-    except Exception:
-        pass
+def get_windows_audio_outputs(refresh: bool = False) -> list[dict]:
+    """Audio endpoints as GStreamer sees them:
+    [{'label': 'Speakers (...)', 'element': 'wasapi2sink', 'device': '<id>'}].
+    The device id is what wasapi(2)sink expects (not the friendly name)."""
+    global _AUDIO_DEV_CACHE
+    if _AUDIO_DEV_CACHE is not None and not refresh:
+        return _AUDIO_DEV_CACHE
+    best: dict[str, dict] = {}
+    for block in _device_monitor_blocks("Audio/Sink"):
+        m_name = _NAME_RE.search(block)
+        m_sink = _LAUNCH_DEVICE_RE.search(block)
+        if not m_name or not m_sink:
+            continue
+        element = m_sink.group(1)
+        if element not in _SINK_PRIORITY:
+            continue
+        label = m_name.group(1)
+        entry = {"label": label, "element": element, "device": m_sink.group(2)}
+        prev = best.get(label)
+        if prev is None or _SINK_PRIORITY[element] < _SINK_PRIORITY[prev["element"]]:
+            best[label] = entry
+    _AUDIO_DEV_CACHE = sorted(best.values(), key=lambda d: d["label"].lower())
+    return _AUDIO_DEV_CACHE
 
-    return devices
 
-def detect_external_video_cards() -> list[dict]:
+def detect_external_video_cards(refresh: bool = False) -> list[dict]:
+    """Only real playout hardware (DeckLink). GPUs are not listed any more:
+    'Card Out: <GPU>' only ever opened a fullscreen window."""
+    global _VIDEO_CARD_CACHE
+    if _VIDEO_CARD_CACHE is not None and not refresh:
+        return _VIDEO_CARD_CACHE
     cards: list[dict] = []
-    seen_labels: set[str] = set()
-
-    def _add_card(entry: dict):
-        lbl = entry.get("label", "").strip()
-        if lbl and lbl not in seen_labels:
-            seen_labels.add(lbl)
-            cards.append(entry)
-
-    # Check GStreamer decklinkvideosink
-    if HAS_GI and Gst is not None:
-        try:
-            registry = Gst.Registry.get()
-            feat = registry.find_feature("decklinkvideosink")
-            if feat is not None:
-                for dev_idx in range(4):
-                    _add_card({
-                        "kind": "decklink",
-                        "device_number": dev_idx,
-                        "label": f"DeckLink SDI/HDMI Out #{dev_idx}"
-                    })
-        except Exception:
-            pass
-
-    # Enumerate Windows video controllers & external display/capture cards
-    if sys.platform.startswith("win"):
-        try:
-            ps_cmd = "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"
-            out = subprocess.check_output(
-                ["powershell", "-NoProfile", "-Command", ps_cmd],
-                text=True,
-                stderr=subprocess.DEVNULL,
-                timeout=3.0,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            )
-            for idx, line in enumerate(out.splitlines()):
-                name = line.strip()
-                if name:
-                    _add_card({
-                        "kind": "card_window",
-                        "card_index": idx,
-                        "card_name": name,
-                        "label": f"Card Out: {name}"
-                    })
-        except Exception:
-            pass
-
+    seen: set[int] = set()
+    for block in _device_monitor_blocks("Video/Sink"):
+        if "decklink" not in block.lower():
+            continue
+        m_num = re.search(r"device-number=(\d+)", block)
+        if not m_num:
+            continue
+        num = int(m_num.group(1))
+        if num in seen:
+            continue
+        seen.add(num)
+        m_name = _NAME_RE.search(block)
+        name = m_name.group(1) if m_name else "DeckLink"
+        cards.append({"kind": "decklink", "device_number": num, "label": f"DeckLink: {name} (#{num})"})
+    if not cards:
+        exe = find_gst_tool("gst-inspect-1.0")
+        if exe:
+            rc, _ = run_gst_tool([exe, "--exists", "decklinkvideosink"], timeout=6.0)
+            if rc == 0:
+                cards.append({"kind": "decklink", "device_number": 0, "label": "DeckLink Out #0"})
+    _VIDEO_CARD_CACHE = cards
     return cards
 
 # =====================================================================
 # SDP PARSER & GENERATOR (SMPTE ST 2110-20 / ST 2110-30)
 # =====================================================================
 def parse_sdp(sdp_text: str) -> dict:
-    info = {
-        "session_name": "ST 2110 Stream",
-        "video": None,
-        "audio": None
-    }
-    current_media = None
+    """Parses session name, the first video and ALL audio streams.
+    info['audios'] is a list (ST 2110-30 senders often have 2+ audio m-lines);
+    info['audio'] stays as the first one for compatibility."""
+    info = {"session_name": "ST 2110 Stream", "video": None, "audio": None, "audios": []}
+    current = None
     default_ip = None
 
     for raw_line in sdp_text.splitlines():
@@ -961,14 +1002,14 @@ def parse_sdp(sdp_text: str) -> dict:
             parts_c = line.split()
             if len(parts_c) >= 3:
                 ip_part = parts_c[2].split("/")[0]
-                if current_media is None:
+                if current is None:
                     default_ip = ip_part
                 else:
-                    info[current_media]["ip"] = ip_part
+                    current["ip"] = ip_part
         elif line.startswith("m=video "):
             parts = line.split()
-            current_media = "video"
-            info["video"] = {
+            current = {
+                "_kind": "video",
                 "ip": default_ip,
                 "port": int(parts[1]),
                 "pt": int(parts[3]) if len(parts) > 3 else 96,
@@ -976,43 +1017,51 @@ def parse_sdp(sdp_text: str) -> dict:
                 "height": 1080,
                 "fps": "50",
                 "sampling": "YCbCr-4:2:2",
-                "depth": "10"
+                "depth": "10",
             }
+            if info["video"] is None:
+                info["video"] = current
         elif line.startswith("m=audio "):
             parts = line.split()
-            current_media = "audio"
-            info["audio"] = {
+            current = {
+                "_kind": "audio",
                 "ip": default_ip,
                 "port": int(parts[1]),
                 "pt": int(parts[3]) if len(parts) > 3 else 97,
                 "rate": 48000,
                 "channels": 2,
-                "encoding": "L24"
+                "encoding": "L24",
             }
-        elif line.startswith("a=rtpmap:") and current_media == "audio":
+            info["audios"].append(current)
+        elif line.startswith("m="):
+            current = {"_kind": "other"}
+        elif line.startswith("a=rtpmap:") and current and current.get("_kind") == "audio":
             m = re.search(r"a=rtpmap:\d+\s+(L\d+)/(\d+)(?:/(\d+))?", line)
             if m:
-                info["audio"]["encoding"] = m.group(1)
-                info["audio"]["rate"] = int(m.group(2))
-                info["audio"]["channels"] = int(m.group(3)) if m.group(3) else 2
-        elif line.startswith("a=fmtp:") and current_media == "video":
+                current["encoding"] = m.group(1)
+                current["rate"] = int(m.group(2))
+                current["channels"] = int(m.group(3)) if m.group(3) else 2
+        elif line.startswith("a=fmtp:") and current and current.get("_kind") == "video":
             w = re.search(r"width=(\d+)", line)
             h = re.search(r"height=(\d+)", line)
             s = re.search(r"sampling=([^;\s]+)", line)
             d = re.search(r"depth=(\d+)", line)
+            f = re.search(r"exactframerate=([\d/]+)", line)
             if w:
-                info["video"]["width"] = int(w.group(1))
+                current["width"] = int(w.group(1))
             if h:
-                info["video"]["height"] = int(h.group(1))
+                current["height"] = int(h.group(1))
             if s:
-                info["video"]["sampling"] = s.group(1).strip()
+                current["sampling"] = s.group(1).strip()
             if d:
-                info["video"]["depth"] = d.group(1).strip()
+                current["depth"] = d.group(1).strip()
+            if f:
+                current["fps"] = f.group(1)
 
-    if info["video"] and not info["video"]["ip"]:
-        info["video"]["ip"] = default_ip
-    if info["audio"] and not info["audio"]["ip"]:
-        info["audio"]["ip"] = default_ip
+    for med in [info["video"], *info["audios"]]:
+        if med and not med.get("ip"):
+            med["ip"] = default_ip
+    info["audio"] = info["audios"][0] if info["audios"] else None
     return info
 
 def build_sample_sdp(ch_num: int = 1) -> str:
@@ -1228,6 +1277,7 @@ class ChannelWidget(QFrame):
     solo_requested = pyqtSignal(int)
     send_output_requested = pyqtSignal(int)
     frame_ready = pyqtSignal(bytes, int, int)
+    proc_failed = pyqtSignal(str, int, str)
 
     PREVIEW_W = 640
     PREVIEW_H = 360
@@ -1240,10 +1290,15 @@ class ChannelWidget(QFrame):
         self.setProperty("selected", False)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
 
-        self.pipeline = None
-        self.cli_proc = None
-        self._stop_event = threading.Event()
-        self._run_token = 0
+        self.video_proc: subprocess.Popen | None = None
+        self.audio_proc: subprocess.Popen | None = None
+        self._gen = 0
+        self._audio_gen = 0
+        self._audio_builder = None
+        self._active_decklink = False
+        self._last_level_time = 0.0
+        self.current_parsed: dict | None = None
+        self.audio_stream_index = 0
         self.mode = "idle"
         self.stream_info_text = ""
         self.saved_sdp_content: str | None = None
@@ -1254,7 +1309,8 @@ class ChannelWidget(QFrame):
         self.selected_video_target: dict | None = None
 
         self._build_ui()
-        self.frame_ready.connect(self._on_frame_ready_ui)
+        self.frame_ready.connect(self._on_frame)
+        self.proc_failed.connect(self._on_proc_failed)
         self.video_surface.double_clicked.connect(lambda: self.send_output_requested.emit(self.channel_index))
 
         self.vu_timer = QTimer(self)
@@ -1328,6 +1384,15 @@ class ChannelWidget(QFrame):
         self.cmb_ch_vid.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.cmb_ch_vid.currentIndexChanged.connect(self._on_ch_vid_changed)
 
+        self.lbl_ch_astream = QLabel(self._tr("ch_astream"))
+        self.lbl_ch_astream.setStyleSheet("font-size: 11px; color: #9aa2b1;")
+        self.cmb_ch_astream = QComboBox()
+        self.cmb_ch_astream.currentIndexChanged.connect(self._on_astream_changed)
+        self.lbl_ch_astream.hide()
+        self.cmb_ch_astream.hide()
+
+        io_row.addWidget(self.lbl_ch_astream)
+        io_row.addWidget(self.cmb_ch_astream)
         io_row.addWidget(self.lbl_ch_audio)
         io_row.addWidget(self.cmb_ch_audio, stretch=1)
         io_row.addWidget(self.lbl_ch_vid)
@@ -1367,10 +1432,9 @@ class ChannelWidget(QFrame):
         root.addLayout(controls)
 
     def _restart_for_audio_change(self):
-        if self.mode == "playing" and self.saved_sdp_content:
-            self.play_sdp_content(self.saved_sdp_content)
-        elif self.mode == "test":
-            self.start_test_signal()
+        # Only the audio process restarts -> the picture is never interrupted.
+        if self.mode in ("playing", "test"):
+            self._start_audio_process()
 
     def _toggle_safe_area(self, checked: bool):
         self.video_surface.show_safe_area = checked
@@ -1410,6 +1474,8 @@ class ChannelWidget(QFrame):
         self.btn_send_out.setText(self._tr("btn_send_out"))
         if hasattr(self, "lbl_ch_audio"):
             self.lbl_ch_audio.setText(self._tr("ch_audio_out"))
+        if hasattr(self, "lbl_ch_astream"):
+            self.lbl_ch_astream.setText(self._tr("ch_astream"))
         if hasattr(self, "cmb_ch_audio") and self.cmb_ch_audio.count() > 0:
             self.cmb_ch_audio.setItemText(0, self._tr("audio_auto"))
         if hasattr(self, "lbl_ch_vid"):
@@ -1467,35 +1533,63 @@ class ChannelWidget(QFrame):
             return
         self.play_sdp_content(self.saved_sdp_content)
 
-    def _build_udpsrc_props(self, ip: str, port: int, caps: str) -> str:
+    # -----------------------------------------------------------------
+    # GStreamer (CLI) process model
+    #   video: gst-launch -q  -> raw RGB preview frames on stdout
+    #   audio: gst-launch -m  -> 'level' messages on stdout (real VU meters)
+    # Two processes per channel: Solo / audio device changes restart only
+    # the audio process, so the video never blinks.
+    # -----------------------------------------------------------------
+    PREVIEW_MAX_FPS = 25
+    VIDEO_SOCKET_BUFFER = 64 * 1024 * 1024
+    AUDIO_SOCKET_BUFFER = 2 * 1024 * 1024
+    _RMS_RE = re.compile(r"rms=\(\w+\)\s*[<{]\s*([^>}]*)[>}]")
+    _ERR_RE = re.compile(r"ERROR: from element \S+: (.*)")
+
+    def _build_udpsrc(self, ip: str, port: int, caps: str, buffer_size: int) -> str:
         nic_info = self.main_window.get_selected_nic()
         iface_prop = ""
         if nic_info:
-            iface_val = nic_info.get("human_name") or nic_info.get("ip")
-            iface_prop = f' multicast-iface="{iface_val}"'
-        return f'udpsrc address={ip} port={port} auto-multicast=true{iface_prop} caps="{caps}"'
+            # GLib resolves multicast-iface with if_nametoindex(): on Windows that
+            # is the system name Qt returns from name() (e.g. 'ethernet_32769'),
+            # not the friendly 'Ethernet 2'.
+            iface_val = nic_info.get("sys_name") or nic_info.get("human_name")
+            if iface_val:
+                iface_prop = f' multicast-iface="{iface_val}"'
+        return (
+            f'udpsrc address={ip} port={port} auto-multicast=true '
+            f'buffer-size={buffer_size}{iface_prop} caps="{caps}"'
+        )
 
+    # ---------------- output selection ----------------
     def populate_audio_choices(self, devices: list[dict], default_label: str):
         if not hasattr(self, "cmb_ch_audio"):
             return
-        prev = self.selected_audio_device
-        prev_key = prev.get("device_id") or prev.get("label") if isinstance(prev, dict) else prev
+        prev_label = self.selected_audio_device.get("label") if isinstance(self.selected_audio_device, dict) else None
         self.cmb_ch_audio.blockSignals(True)
         self.cmb_ch_audio.clear()
         self.cmb_ch_audio.addItem(default_label, None)
-        matched = False
+        found = None
         for dev in devices:
-            lbl = dev["label"] if isinstance(dev, dict) else str(dev)
-            self.cmb_ch_audio.addItem(lbl, dev)
-            dev_key = (dev.get("device_id") or dev.get("label")) if isinstance(dev, dict) else str(dev)
-            if prev_key and dev_key == prev_key:
+            self.cmb_ch_audio.addItem(dev["label"], dev)
+            if prev_label and dev["label"] == prev_label:
                 self.cmb_ch_audio.setCurrentIndex(self.cmb_ch_audio.count() - 1)
-                matched = True
-        if prev_key and not matched:
-            lbl = prev.get("label", str(prev_key)) if isinstance(prev, dict) else str(prev_key)
-            self.cmb_ch_audio.addItem(lbl, prev)
-            self.cmb_ch_audio.setCurrentIndex(self.cmb_ch_audio.count() - 1)
+                found = dev
+        self.selected_audio_device = found
         self.cmb_ch_audio.blockSignals(False)
+
+    def select_audio_by_label(self, label) -> bool:
+        if isinstance(label, dict):
+            label = label.get("label")
+        if not label:
+            self.cmb_ch_audio.setCurrentIndex(0)
+            return False
+        for i in range(1, self.cmb_ch_audio.count()):
+            d = self.cmb_ch_audio.itemData(i)
+            if isinstance(d, dict) and d.get("label") == label:
+                self.cmb_ch_audio.setCurrentIndex(i)
+                return True
+        return False
 
     def populate_video_choices(self, targets: list[dict], none_label: str):
         if not hasattr(self, "cmb_ch_vid"):
@@ -1504,17 +1598,25 @@ class ChannelWidget(QFrame):
         self.cmb_ch_vid.blockSignals(True)
         self.cmb_ch_vid.clear()
         self.cmb_ch_vid.addItem(none_label, None)
+        found = None
         for t in targets:
             self.cmb_ch_vid.addItem(t["label"], t)
             if prev_label and t["label"] == prev_label:
                 self.cmb_ch_vid.setCurrentIndex(self.cmb_ch_vid.count() - 1)
+                found = t
+        self.selected_video_target = found
         self.cmb_ch_vid.blockSignals(False)
 
     def _on_ch_vid_changed(self, idx: int):
+        prev = self.selected_video_target
         self.selected_video_target = self.cmb_ch_vid.itemData(idx)
         self.clicked.emit(self.channel_index)
         if self.selected_video_target:
             self.send_output_requested.emit(self.channel_index)
+        else:
+            self.main_window.release_channel_output(self.channel_index)
+            if isinstance(prev, dict) and prev.get("kind") == "decklink":
+                self.restart_running()
 
     def _effective_video_target(self) -> dict | None:
         if self.selected_video_target:
@@ -1525,9 +1627,9 @@ class ChannelWidget(QFrame):
         self.selected_audio_device = self.cmb_ch_audio.itemData(idx)
         self.clicked.emit(self.channel_index)
         if self.mode in ("playing", "test"):
-            self._restart_for_audio_change()
+            self._start_audio_process()
 
-    def _effective_audio_device(self):
+    def _effective_audio_device(self) -> dict | None:
         if self.selected_audio_device:
             return self.selected_audio_device
         return self.main_window.get_selected_audio_device()
@@ -1538,364 +1640,330 @@ class ChannelWidget(QFrame):
             return bool(self.solo_enabled or self.selected_audio_device)
         return True
 
-    def _audio_sink_chain(self) -> str:
+    def _refresh_astream_choices(self, parsed: dict | None):
+        audios = parsed["audios"] if parsed else []
+        self.cmb_ch_astream.blockSignals(True)
+        self.cmb_ch_astream.clear()
+        for i, a in enumerate(audios):
+            self.cmb_ch_astream.addItem(f"A{i + 1}  {a.get('ip')}:{a.get('port')}", i)
+        if audios:
+            self.audio_stream_index = max(0, min(self.audio_stream_index, len(audios) - 1))
+            self.cmb_ch_astream.setCurrentIndex(self.audio_stream_index)
+        many = len(audios) > 1
+        self.lbl_ch_astream.setVisible(many)
+        self.cmb_ch_astream.setVisible(many)
+        self.cmb_ch_astream.blockSignals(False)
+
+    def _on_astream_changed(self, idx: int):
+        if idx < 0:
+            return
+        self.audio_stream_index = idx
+        if self.mode == "playing":
+            self._start_audio_process()
+
+    # ---------------- pipeline builders ----------------
+    def _audio_sink_chain(self) -> tuple[str, dict]:
+        # L24 depay outputs S24BE -> audioconvert MUST come before audioresample.
+        # The level element runs even when muted, so every tile shows its meters.
+        head = "audioconvert ! audioresample ! level interval=50000000 post-messages=true"
         if not self._should_play_audio():
-            return "fakesink sync=false async=false"
-        audio_dev = self._effective_audio_device()
-        if audio_dev and sys.platform.startswith("win"):
-            if isinstance(audio_dev, dict):
-                dev_id = audio_dev.get("device_id")
-                factory = audio_dev.get("factory", "wasapisink")
-                if dev_id:
-                    safe_id = dev_id.replace('"', "")
-                    return (
-                        f'queue max-size-buffers=8 leaky=downstream ! '
-                        f'audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! '
-                        f'level interval=50000000 ! {factory} device="{safe_id}" sync=false async=false'
-                    )
-            elif isinstance(audio_dev, str) and audio_dev.startswith("{"):
-                safe_id = audio_dev.replace('"', "")
-                return (
-                    f'queue max-size-buffers=8 leaky=downstream ! '
-                    f'audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! '
-                    f'level interval=50000000 ! wasapisink device="{safe_id}" sync=false async=false'
-                )
-        return (
-            "queue max-size-buffers=8 leaky=downstream ! "
-            "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! "
-            "level interval=50000000 ! autoaudiosink sync=false async=false"
-        )
+            return f"{head} ! fakesink sync=false", {}
+        dev = self._effective_audio_device()
+        if isinstance(dev, dict) and dev.get("element") and dev.get("device"):
+            return (f"{head} ! {dev['element']} __AUDIODEV__ sync=false",
+                    {"__AUDIODEV__": f'device="{dev["device"]}"'})
+        return f"{head} ! autoaudiosink", {}
 
-    def _resolve_card_output_caps(self, width: int, height: int) -> tuple[int, int]:
-        target = self._effective_video_target()
-        if not target or target.get("kind") != "decklink":
-            return width, height
-        if HAS_GI and Gst is not None:
-            try:
-                feat = Gst.Registry.get().find_feature("decklinkvideosink")
-                if feat is not None:
-                    factory = feat.get_element_factory()
-                    if factory is not None:
-                        elem = factory.create(None)
-                        if elem is not None:
-                            pad = elem.get_static_pad("sink")
-                            if pad is not None:
-                                caps = pad.query_caps(None)
-                                if caps and not caps.is_empty() and not caps.is_any():
-                                    st = caps.get_structure(0)
-                                    w_val = st.get_value("width")
-                                    h_val = st.get_value("height")
-                                    if isinstance(w_val, int) and isinstance(h_val, int) and w_val > 0 and h_val > 0:
-                                        return w_val, h_val
-            except Exception:
-                pass
-        return width, height
-
-    def _card_video_sink_chain(self, width: int = 1920, height: int = 1080) -> str | None:
+    def _decklink_branch(self) -> str:
         target = self._effective_video_target()
         if target and target.get("kind") == "decklink":
-            dev_num = target.get("device_number", 0)
-            out_w, out_h = self._resolve_card_output_caps(width, height)
+            dev_num = int(target.get("device_number", 0))
             return (
-                f" ! tee name=vsplit vsplit. ! queue max-size-buffers=2 leaky=downstream ! "
-                f"videoscale ! video/x-raw,width={out_w},height={out_h} ! videoconvert ! "
-                f"decklinkvideosink device-number={dev_num} sync=false "
-                f"vsplit. ! queue max-size-buffers=2 leaky=downstream"
+                f"tee name=vsplit vsplit. ! queue max-size-buffers=4 leaky=downstream ! "
+                f"videoconvert ! decklinkvideosink device-number={dev_num} mode=auto sync=false "
+                f"vsplit. ! queue max-size-buffers=2 leaky=downstream ! "
             )
-        return None
+        return ""
 
+    def _preview_tail(self) -> str:
+        w, h = self.PREVIEW_W, self.PREVIEW_H
+        return (
+            f"videorate max-rate={self.PREVIEW_MAX_FPS} ! videoconvert ! videoscale ! "
+            f"video/x-raw,format=RGB,width={w},height={h},pixel-aspect-ratio=1/1 ! fdsink fd=1 sync=false"
+        )
+
+    def _audio_pipeline_for_sdp(self) -> tuple[str, dict] | None:
+        parsed = self.current_parsed
+        if not parsed or not parsed["audios"]:
+            return None
+        idx = max(0, min(self.audio_stream_index, len(parsed["audios"]) - 1))
+        a = parsed["audios"][idx]
+        if not a.get("ip"):
+            return None
+        depay = {"L24": "rtpL24depay", "L16": "rtpL16depay"}.get(str(a["encoding"]).upper())
+        if not depay:
+            return None
+        caps = (
+            f"application/x-rtp,media=(string)audio,clock-rate=(int){a['rate']},"
+            f"encoding-name=(string){a['encoding']},channels=(int){a['channels']},"
+            f"payload=(int){a['pt']}"
+        )
+        src = self._build_udpsrc(a["ip"], a["port"], caps, self.AUDIO_SOCKET_BUFFER)
+        sink, raw = self._audio_sink_chain()
+        return f"{src} ! rtpjitterbuffer latency=20 ! {depay} ! {sink}", raw
+
+    def _test_audio_pipeline(self) -> tuple[str, dict]:
+        sink, raw = self._audio_sink_chain()
+        return f"audiotestsrc wave=sine freq=1000 volume=0.12 is-live=true ! {sink}", raw
+
+    # ---------------- start / stop ----------------
     def play_sdp_content(self, sdp_content: str):
         self.saved_sdp_content = sdp_content
         parsed = parse_sdp(sdp_content)
         self.stop_pipeline()
+        self.current_parsed = parsed
+        self._refresh_astream_choices(parsed)
 
         w, h = self.PREVIEW_W, self.PREVIEW_H
-        gi_parts = []
-        cli_parts = []
         info_tokens = [parsed["session_name"]]
-
         nic_info = self.main_window.get_selected_nic()
         if nic_info:
             info_tokens.append(f"NIC:{nic_info['ip']}")
 
-        card_branch = self._card_video_sink_chain(parsed['video']['width'] if parsed.get('video') else 1920, parsed['video']['height'] if parsed.get('video') else 1080)
-        if card_branch:
-            info_tokens.append("CardOut")
+        branch = self._decklink_branch()
+        self._active_decklink = bool(branch)
+        if branch:
+            info_tokens.append("DeckLink")
 
-        if parsed["video"] and parsed["video"]["ip"]:
-            v = parsed["video"]
+        v = parsed["video"]
+        if v and v.get("ip"):
             caps = (
                 f"application/x-rtp,media=(string)video,clock-rate=(int)90000,"
                 f"encoding-name=(string)RAW,sampling=(string){v['sampling']},"
                 f"depth=(string){v['depth']},width=(string){v['width']},height=(string){v['height']},"
                 f"payload=(int){v['pt']}"
             )
-            src = self._build_udpsrc_props(v["ip"], v["port"], caps)
-            if card_branch:
-                gi_parts.append(
-                    f'{src} ! rtpjitterbuffer latency=20 ! rtpvrawdepay{card_branch} ! videoconvert ! videoscale ! '
-                    f'video/x-raw,format=RGB,width={w},height={h} ! '
-                    f'appsink name=vsink emit-signals=true max-buffers=1 drop=true sync=false'
-                )
-            else:
-                gi_parts.append(
-                    f'{src} ! rtpjitterbuffer latency=20 ! rtpvrawdepay ! videoconvert ! videoscale ! '
-                    f'video/x-raw,format=RGB,width={w},height={h} ! '
-                    f'appsink name=vsink emit-signals=true max-buffers=1 drop=true sync=false'
-                )
-            cli_parts.append(
-                f'{src} ! rtpjitterbuffer latency=20 ! rtpvrawdepay ! videoconvert ! videoscale ! '
-                f'video/x-raw,format=RGB,width={w},height={h} ! fdsink fd=1 sync=false'
-            )
+            src = self._build_udpsrc(v["ip"], v["port"], caps, self.VIDEO_SOCKET_BUFFER)
+            video = f"{src} ! rtpjitterbuffer latency=20 ! rtpvrawdepay ! {branch}{self._preview_tail()}"
             info_tokens.append(f"{v['width']}x{v['height']} ({v['ip']}:{v['port']})")
         else:
-            gi_parts.append(
-                f"videotestsrc pattern=black is-live=true ! videoconvert ! videoscale ! "
-                f"video/x-raw,format=RGB,width={w},height={h} ! "
-                f"appsink name=vsink emit-signals=true max-buffers=1 drop=true sync=false"
-            )
-            cli_parts.append(
-                f"videotestsrc pattern=black is-live=true ! videoconvert ! videoscale ! "
-                f"video/x-raw,format=RGB,width={w},height={h} ! fdsink fd=1 sync=false"
+            video = (
+                f"videotestsrc pattern=black is-live=true ! "
+                f"video/x-raw,width={w},height={h},framerate=5/1 ! {self._preview_tail()}"
             )
 
-        if parsed["audio"] and parsed["audio"]["ip"]:
-            a = parsed["audio"]
-            depay = "rtpL24depay" if a["encoding"] == "L24" else "rtpL16depay"
-            caps = (
-                f"application/x-rtp,media=(string)audio,clock-rate=(int){a['rate']},"
-                f"encoding-name=(string){a['encoding']},channels=(int){a['channels']},"
-                f"payload=(int){a['pt']}"
-            )
-            src_a = self._build_udpsrc_props(a["ip"], a["port"], caps)
-            sink_chain = self._audio_sink_chain()
-            audio_chain = f'{src_a} ! rtpjitterbuffer latency=20 ! {depay} ! audioresample ! {sink_chain}'
-            gi_parts.append(audio_chain)
-            cli_parts.append(audio_chain)
-            info_tokens.append(f"{a['encoding']}/{a['rate']//1000}kHz")
+        audios = parsed["audios"]
+        if audios:
+            a0 = audios[0]
+            prefix = f"{len(audios)}x " if len(audios) > 1 else ""
+            info_tokens.append(f"{prefix}{a0['encoding']}/{a0['rate'] // 1000}kHz")
 
         self.stream_info_text = " | ".join(info_tokens)
-        self._launch_pipeline(" ".join(gi_parts), " ".join(cli_parts), mode="playing")
+        self._audio_builder = self._audio_pipeline_for_sdp
+        self._start_all(video, mode="playing")
 
     def start_test_signal(self):
         self.clicked.emit(self.channel_index)
         self.stop_pipeline()
-        w, h = self.PREVIEW_W, self.PREVIEW_H
-        sink_chain = self._audio_sink_chain()
-        gi_str = (
+        self.current_parsed = None
+        self._refresh_astream_choices(None)
+        branch = self._decklink_branch()
+        self._active_decklink = bool(branch)
+        tw, th = (1920, 1080) if branch else (self.PREVIEW_W, self.PREVIEW_H)
+        video = (
             f"videotestsrc pattern=smpte is-live=true ! "
-            f"video/x-raw,width={w},height={h},framerate=25/1 ! "
-            f"videoconvert ! video/x-raw,format=RGB,width={w},height={h} ! "
-            f"appsink name=vsink emit-signals=true max-buffers=1 drop=true sync=false "
-            f"audiotestsrc wave=sine freq=1000 volume=0.12 is-live=true ! {sink_chain}"
+            f"video/x-raw,width={tw},height={th},framerate=25/1 ! {branch}{self._preview_tail()}"
         )
-        cli_str = (
-            f"videotestsrc pattern=smpte is-live=true ! "
-            f"video/x-raw,width={w},height={h},framerate=25/1 ! "
-            f"videoconvert ! video/x-raw,format=RGB,width={w},height={h} ! "
-            f"fdsink fd=1 sync=false "
-            f"audiotestsrc wave=sine freq=1000 volume=0.12 is-live=true ! {sink_chain}"
-        )
-        self._launch_pipeline(gi_str, cli_str, mode="test")
+        self._audio_builder = self._test_audio_pipeline
+        self._start_all(video, mode="test")
 
-    def _find_gst_launch(self) -> str | None:
-        exe = shutil.which("gst-launch-1.0.exe") or shutil.which("gst-launch-1.0")
-        if exe:
-            return exe
-        for p in (
-            r"C:\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe",
-            r"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe",
-        ):
-            if os.path.isfile(p):
-                return p
-        return None
+    def restart_running(self):
+        if self.mode == "test":
+            self.start_test_signal()
+        elif self.mode in ("playing", "error") and self.saved_sdp_content:
+            self.play_sdp_content(self.saved_sdp_content)
 
-    def _on_new_sample(self, sink, token: int = -1):
-        if self._stop_event.is_set() or (token != -1 and token != self._run_token):
-            return Gst.FlowReturn.FLUSHING
-        sample = sink.emit("pull-sample")
-        if sample is None:
-            return Gst.FlowReturn.OK
-        if self._stop_event.is_set() or (token != -1 and token != self._run_token):
-            return Gst.FlowReturn.FLUSHING
-        buf = sample.get_buffer()
-        caps = sample.get_caps()
-        if buf and caps:
-            st = caps.get_structure(0)
-            w = st.get_value("width")
-            h = st.get_value("height")
-            ok, map_info = buf.map(Gst.MapFlags.READ)
-            if ok:
-                try:
-                    if not self._stop_event.is_set() and (token == -1 or token == self._run_token):
-                        self.frame_ready.emit(bytes(map_info.data), int(w), int(h))
-                finally:
-                    buf.unmap(map_info)
-        return Gst.FlowReturn.OK
+    def _start_all(self, video_pipeline: str, mode: str):
+        self._last_error_text = ""
+        self.lbl_status.setToolTip("")
+        self._gen += 1
+        if not self._launch_video(video_pipeline):
+            return
+        self.mode = mode
+        self._start_audio_process()
+        self._refresh_status_label()
 
-    def _cli_stdout_reader(self, proc: subprocess.Popen, stop_evt: threading.Event, token: int):
+    def _launch_video(self, pipeline: str) -> bool:
+        argv = gst_launch_argv(pipeline, ("-q",))
+        if not argv:
+            self._fail("GStreamer not found", box_err="gst-launch-1.0.exe not found")
+            return False
+        try:
+            proc = popen_gst(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=1024 * 1024)
+        except Exception as e:
+            self._fail(str(e), box_err=str(e))
+            return False
+        proc._last_err = ""
+        proc._err_locked = False
+        self.video_proc = proc
+        gen = self._gen
+        threading.Thread(target=self._stderr_reader, args=(proc,), daemon=True).start()
+        threading.Thread(target=self._video_reader, args=(proc, gen), daemon=True).start()
+        return True
+
+    def _start_audio_process(self):
+        self._audio_gen += 1
+        old, self.audio_proc = self.audio_proc, None
+        kill_proc(old)
+        self.current_levels = (-60.0, -60.0)
+        self._last_level_time = 0.0
+        if self._audio_builder is None:
+            return
+        built = self._audio_builder()
+        if not built:
+            return
+        pipeline, raw = built
+        argv = gst_launch_argv(pipeline, ("-m",), raw)
+        if not argv:
+            return
+        try:
+            proc = popen_gst(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except Exception as e:
+            self._fail(f"Audio: {e}")
+            return
+        proc._last_err = ""
+        proc._err_locked = False
+        self.audio_proc = proc
+        gen = self._audio_gen
+        threading.Thread(target=self._audio_reader, args=(proc, gen), daemon=True).start()
+
+    # ---------------- reader threads ----------------
+    def _note_error_line(self, proc, line: str):
+        if not line or getattr(proc, "_err_locked", False):
+            return
+        m = self._ERR_RE.search(line)
+        if m:
+            proc._last_err = m.group(1).strip()
+            proc._err_locked = True
+        elif line.startswith("ERROR"):
+            proc._last_err = line
+            proc._err_locked = True
+        elif "erroneous pipeline" in line and not proc._last_err:
+            proc._last_err = line
+
+    def _stderr_reader(self, proc):
+        try:
+            for raw in iter(proc.stderr.readline, b""):
+                self._note_error_line(proc, _decode_bytes(raw).strip())
+        except Exception:
+            pass
+
+    def _video_reader(self, proc, gen: int):
         frame_bytes = self.PREVIEW_W * self.PREVIEW_H * 3
         try:
-            while not stop_evt.is_set() and token == self._run_token and proc.poll() is None:
+            while gen == self._gen:
                 chunk = proc.stdout.read(frame_bytes)
                 if not chunk or len(chunk) < frame_bytes:
                     break
-                if stop_evt.is_set() or token != self._run_token:
+                if gen != self._gen:
                     break
                 self.frame_ready.emit(chunk, self.PREVIEW_W, self.PREVIEW_H)
         except Exception:
             pass
+        self._report_proc_end(proc, gen, "video")
 
-    def _launch_pipeline(self, gi_pipeline_str: str, cli_pipeline_str: str, mode: str):
-        self._last_error_text = ""
-        self._run_token += 1
-        token = self._run_token
-        self._stop_event.clear()
-
-        if HAS_GI and Gst is not None:
-            try:
-                self.pipeline = Gst.parse_launch(gi_pipeline_str)
-            except Exception as e:
-                self.mode = "error"
-                self._last_error_text = str(e)
-                self._refresh_status_label()
-                QMessageBox.warning(self, "GStreamer", self._tr("gst_missing_err", err=str(e)))
-                return
-
-            vsink = self.pipeline.get_by_name("vsink")
-            if vsink is not None:
-                vsink.connect("new-sample", lambda sink, t=token: self._on_new_sample(sink, t))
-
-            bus = self.pipeline.get_bus()
-            bus.add_signal_watch()
-            bus.connect("message::element", self._on_bus_element)
-            bus.connect("message::error", self._on_bus_error)
-
-            ret = self.pipeline.set_state(Gst.State.PLAYING)
-            if ret == Gst.StateChangeReturn.FAILURE:
-                self.mode = "error"
-                self._last_error_text = "PLAYING failed"
-                self._refresh_status_label()
-                return
-
-            self.mode = mode
-            self._refresh_status_label()
-            return
-
-        gst_cli = self._find_gst_launch()
-        if not gst_cli:
-            self.mode = "error"
-            self._last_error_text = "GStreamer not found"
-            self._refresh_status_label()
-            QMessageBox.warning(self, "GStreamer", self._tr("gst_missing_err", err="gst-launch-1.0.exe not found"))
-            return
-
+    def _audio_reader(self, proc, gen: int):
         try:
-            import shlex
-            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            cli_args = [gst_cli, "-q"] + shlex.split(cli_pipeline_str, posix=False)
-            cli_args = [a[1:-1] if (len(a) >= 2 and a[0] == '"' and a[-1] == '"') else a for a in cli_args]
-            self.cli_proc = subprocess.Popen(
-                cli_args,
-                shell=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                bufsize=self.PREVIEW_W * self.PREVIEW_H * 3 * 2,
-                creationflags=creation_flags
-            )
-            threading.Thread(
-                target=self._cli_stdout_reader,
-                args=(self.cli_proc, self._stop_event, token),
-                daemon=True
-            ).start()
-            self.current_levels = (-18.0, -18.0) if self.solo_enabled else (-60.0, -60.0)
-            self.mode = mode
-            self._refresh_status_label()
-        except Exception as e:
-            self.mode = "error"
-            self._last_error_text = str(e)
-            self._refresh_status_label()
-            QMessageBox.warning(self, "GStreamer", self._tr("gst_missing_err", err=str(e)))
+            for raw in iter(proc.stdout.readline, b""):
+                if gen != self._audio_gen:
+                    break
+                line = _decode_bytes(raw)
+                if "rms=" in line:
+                    m = self._RMS_RE.search(line)
+                    if m:
+                        vals = []
+                        for tok in m.group(1).split(","):
+                            tok = tok.strip()
+                            if tok:
+                                try:
+                                    vals.append(float(tok))
+                                except ValueError:
+                                    pass
+                        if vals:
+                            left = vals[0]
+                            right = vals[1] if len(vals) > 1 else left
+                            self.current_levels = (left, right)
+                            self._last_level_time = time.monotonic()
+                    continue
+                self._note_error_line(proc, line.strip())
+        except Exception:
+            pass
+        self._report_proc_end(proc, gen, "audio")
 
-    def _on_bus_element(self, bus, msg):
-        structure = msg.get_structure()
-        if structure and structure.get_name() == "level":
-            rms = structure.get_value("rms")
-            if rms:
-                left = rms[0] if len(rms) > 0 else -60.0
-                right = rms[1] if len(rms) > 1 else left
-                self.current_levels = (left, right)
+    def _report_proc_end(self, proc, gen: int, kind: str):
+        def _current():
+            return self._gen if kind == "video" else self._audio_gen
+        if gen != _current():
+            return
+        try:
+            proc.wait(timeout=2.0)
+        except Exception:
+            pass
+        time.sleep(0.2)
+        if gen != _current():
+            return
+        msg = getattr(proc, "_last_err", "") or f"gst-launch exited (code {proc.returncode})"
+        try:
+            self.proc_failed.emit(kind, gen, msg)
+        except RuntimeError:
+            pass
 
-    def _on_bus_error(self, bus, msg):
-        err, _ = msg.parse_error()
-        self._last_error_text = err.message if err else "Bus error"
+    def _on_proc_failed(self, kind: str, gen: int, msg: str):
+        current = self._gen if kind == "video" else self._audio_gen
+        if gen != current or self.mode not in ("playing", "test"):
+            return
+        full = ("Audio: " if kind == "audio" else "") + msg
+        self._last_error_text = full if len(full) <= 90 else full[:87] + "..."
+        self.lbl_status.setToolTip(full)
         self.mode = "error"
         self._refresh_status_label()
 
-    def _update_vu_ui(self):
-        if self.mode in ("playing", "test") and self._should_play_audio():
-            self.vu_meter.set_levels(*self.current_levels)
-        else:
-            self.vu_meter.reset()
+    def _fail(self, text: str, box_err: str | None = None):
+        self.mode = "error"
+        self._last_error_text = text
+        self._refresh_status_label()
+        if box_err:
+            QMessageBox.warning(self, "GStreamer", self._tr("gst_missing_err", err=box_err))
 
-    def _on_frame_ready_ui(self, raw_bytes: bytes, width: int, height: int):
-        if self._stop_event.is_set() or self.mode == "idle":
+    def _on_frame(self, raw_bytes: bytes, width: int, height: int):
+        if self.video_proc is None:
             return
         self.video_surface.set_frame_rgb(raw_bytes, width, height)
         self._forward_to_ext_monitor(raw_bytes, width, height)
 
+    def _update_vu_ui(self):
+        if self.mode in ("playing", "test") and self.audio_proc is not None \
+                and time.monotonic() - self._last_level_time < 0.5:
+            self.vu_meter.set_levels(*self.current_levels)
+        else:
+            self.vu_meter.reset()
+
     def stop_pipeline(self):
-        self._run_token += 1
-        self._stop_event.set()
-        self.mode = "idle"
-
-        if self.pipeline and HAS_GI and Gst is not None:
-            try:
-                vsink = self.pipeline.get_by_name("vsink")
-                if vsink is not None:
-                    vsink.set_property("emit-signals", False)
-                bus = self.pipeline.get_bus()
-                if bus:
-                    bus.remove_signal_watch()
-                self.pipeline.set_state(Gst.State.NULL)
-                self.pipeline.get_state(250 * Gst.MSECOND)
-            except Exception:
-                pass
-            self.pipeline = None
-
-        if self.cli_proc:
-            proc = self.cli_proc
-            self.cli_proc = None
-            try:
-                if proc.stdout:
-                    proc.stdout.close()
-            except Exception:
-                pass
-            try:
-                proc.terminate()
-                proc.wait(timeout=0.3)
-            except Exception:
-                if sys.platform.startswith("win"):
-                    try:
-                        subprocess.run(
-                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                        )
-                    except Exception:
-                        pass
-                else:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-
+        self._gen += 1
+        self._audio_gen += 1
+        procs = (self.video_proc, self.audio_proc)
+        self.video_proc = None
+        self.audio_proc = None
+        for p in procs:
+            kill_proc(p)
+        self._audio_builder = None
+        self._active_decklink = False
         self.video_surface.clear_frame()
-        self.video_surface.repaint()
         self._last_error_text = ""
+        self.lbl_status.setToolTip("")
         self.current_levels = (-60.0, -60.0)
         self.vu_meter.reset()
+        self.mode = "idle"
         self._refresh_status_label()
 
 # =====================================================================
@@ -1990,6 +2058,12 @@ class NMOSDiscoveryDialog(QDialog):
         self._scan_finished.connect(self._on_scan_complete)
         threading.Thread(target=self._fetch_senders_worker, daemon=True).start()
 
+    def _safe_emit(self, data: list, err: str):
+        try:
+            self._scan_finished.emit(data, err)
+        except RuntimeError:
+            pass
+
     def _fetch_senders_worker(self):
         endpoints = [
             f"{self.registry_url}/x-nmos/query/v1.3/senders",
@@ -2003,11 +2077,11 @@ class NMOSDiscoveryDialog(QDialog):
                 if resp.status_code == 200:
                     data = resp.json()
                     if isinstance(data, list):
-                        self._scan_finished.emit(data, "")
+                        self._safe_emit(data, "")
                         return
             except Exception as e:
                 last_err = str(e)
-        self._scan_finished.emit([], last_err or "HTTP 404")
+        self._safe_emit([], last_err or "HTTP 404")
 
     def _on_scan_complete(self, data: list, err: str):
         if err and not data:
@@ -2147,7 +2221,7 @@ class EmbeddedTestSuiteDialog(QDialog):
             sdp_path = os.path.join(folder, fname)
             with open(sdp_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(content)
-        QMessageBox.information(self, APP_BRAND, self.main_window.tr_text("pack_exported", folder=folder))
+        QMessageBox.information(self, APP_BRAND, self.main_window.tr_text("pack_exported", folder=folder, bats=len(EMBEDDED_TEST_PROFILES), sdps=len(EMBEDDED_SDP_FILES)))
 
 
 # =====================================================================
@@ -2212,33 +2286,44 @@ class ST2110MultiViewer(QMainWindow):
         if isinstance(nic, dict) and nic.get("suggested_nmos"):
             self.txt_nmos_url.setText(nic["suggested_nmos"])
 
-    def _populate_audio_devices(self):
-        devs = get_windows_audio_outputs()
+    def _populate_audio_devices(self, refresh: bool = False):
+        devs = get_windows_audio_outputs(refresh)
+        prev = self.cmb_audio_out.currentData() if self.cmb_audio_out.count() else None
+        prev_label = prev.get("label") if isinstance(prev, dict) else None
+        self.cmb_audio_out.blockSignals(True)
         self.cmb_audio_out.clear()
         self.cmb_audio_out.addItem(self.tr_text("audio_auto"), None)
         for dev in devs:
-            lbl = dev["label"] if isinstance(dev, dict) else str(dev)
-            self.cmb_audio_out.addItem(lbl, dev)
+            self.cmb_audio_out.addItem(dev["label"], dev)
+            if prev_label and dev["label"] == prev_label:
+                self.cmb_audio_out.setCurrentIndex(self.cmb_audio_out.count() - 1)
+        self.cmb_audio_out.blockSignals(False)
         for ch in getattr(self, "channel_widgets", []):
             ch.populate_audio_choices(devs, self.tr_text("audio_auto"))
 
-    def _collect_video_targets(self) -> list[dict]:
+    def _collect_video_targets(self, refresh: bool = False) -> list[dict]:
         targets: list[dict] = []
         screens = QGuiApplication.screens()
         for i, sc in enumerate(screens):
             geom = sc.geometry()
             label = f"{self.tr_text('monitor_prefix')} {i + 1} ({geom.width()}x{geom.height()})"
             targets.append({"kind": "monitor", "screen_index": i, "label": label})
-        for card in detect_external_video_cards():
+        for card in detect_external_video_cards(refresh):
             targets.append(card)
         return targets
 
-    def _populate_video_targets(self):
-        targets = self._collect_video_targets()
+    def _populate_video_targets(self, refresh: bool = False):
+        targets = self._collect_video_targets(refresh)
+        prev = self.cmb_vid_out.currentData() if self.cmb_vid_out.count() else None
+        prev_label = prev.get("label") if isinstance(prev, dict) else None
+        self.cmb_vid_out.blockSignals(True)
         self.cmb_vid_out.clear()
         self.cmb_vid_out.addItem(self.tr_text("vid_none"), None)
         for t in targets:
             self.cmb_vid_out.addItem(t["label"], t)
+            if prev_label and t["label"] == prev_label:
+                self.cmb_vid_out.setCurrentIndex(self.cmb_vid_out.count() - 1)
+        self.cmb_vid_out.blockSignals(False)
         for ch in getattr(self, "channel_widgets", []):
             ch.populate_video_choices(targets, self.tr_text("vid_none"))
 
@@ -2580,6 +2665,15 @@ class ST2110MultiViewer(QMainWindow):
         win.showFullScreen()
         self.ext_monitor_windows[index] = win
 
+    def release_channel_output(self, index: int):
+        win = self.ext_monitor_windows.pop(index, None)
+        if win is not None:
+            try:
+                win._closed_flag = True
+                win.close()
+            except Exception:
+                pass
+
     def _send_channel_to_output_impl(self, index: int):
         ch = self.channel_widgets[index]
         target = ch._effective_video_target()
@@ -2589,38 +2683,32 @@ class ST2110MultiViewer(QMainWindow):
         if not target:
             return
 
-        if target.get("kind") == "monitor":
+        kind = target.get("kind")
+        if kind == "monitor":
             sc_idx = target.get("screen_index", 0)
             screens = QGuiApplication.screens()
             screen = screens[sc_idx] if 0 <= sc_idx < len(screens) else QGuiApplication.primaryScreen()
             self._open_monitor_window_for_screen(index, f"Technoscope CH{index + 1}", screen)
-        elif target.get("kind") in ("decklink", "card_window"):
-            screens = QGuiApplication.screens()
-            target_screen = screens[1] if len(screens) > 1 else QGuiApplication.primaryScreen()
-            self._open_monitor_window_for_screen(index, f"{target.get('label', 'Card Out')} — CH{index + 1}", target_screen)
-            ch = self.channel_widgets[index]
-            if target.get("kind") == "decklink":
-                if ch.saved_sdp_content:
-                    ch.play_sdp_content(ch.saved_sdp_content)
-                elif ch.mode == "test":
-                    ch.start_test_signal()
-
-    def _find_gst_launch_global(self) -> str | None:
-        exe = shutil.which("gst-launch-1.0.exe") or shutil.which("gst-launch-1.0")
-        if exe:
-            return exe
-        for p in (
-            r"C:\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe",
-            r"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe",
-        ):
-            if os.path.isfile(p):
-                return p
-        return None
+            if ch._active_decklink:
+                ch.restart_running()
+        elif kind == "decklink":
+            # DeckLink is fed from the channel's own GStreamer process (tee branch).
+            self.release_channel_output(index)
+            ch.restart_running()
+            self.status_bar.showMessage(f"CH{index + 1} -> {target.get('label', 'DeckLink')}", 5000)
 
     def _check_or_download_gstreamer(self):
-        gst_path = self._find_gst_launch_global()
+        clear_gst_tool_cache()
+        gst_path = find_gst_tool("gst-launch-1.0")
         if gst_path:
-            QMessageBox.information(self, "GStreamer", self.tr_text("gst_ok_msg", path=gst_path))
+            self._gst_version_text = get_gst_version() or "?"
+            self._populate_audio_devices(refresh=True)
+            self._populate_video_targets(refresh=True)
+            QMessageBox.information(
+                self, "GStreamer",
+                self.tr_text("gst_ok_msg", path=f"{gst_path}\nGStreamer {self._gst_version_text}")
+            )
+            self.status_bar.showMessage(self.tr_text("ready_bar", ver=self._gst_version_text))
             return
         reply = QMessageBox.question(
             self,
@@ -2634,32 +2722,21 @@ class ST2110MultiViewer(QMainWindow):
 
     def start_embedded_test_tx(self, profile: dict):
         self.stop_embedded_test_tx()
-        gst_cli = self._find_gst_launch_global()
-        if not gst_cli:
+        argv = gst_launch_argv(profile["pipeline"], ("-q",))
+        if not argv:
             self._check_or_download_gstreamer()
             return
         try:
-            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            self.test_tx_proc = subprocess.Popen(
-                f'"{gst_cli}" -q {profile["pipeline"]}',
-                shell=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=creation_flags
-            )
-            self.test_tx_name = profile.get("label_tr", profile["id"])
+            self.test_tx_proc = popen_gst(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            key = {"en": "label_en", "tr": "label_tr", "de": "label_de"}.get(self.current_lang, "label_en")
+            self.test_tx_name = profile.get(key, profile["id"])
             self.status_bar.showMessage(self.tr_text("tx_running", name=self.test_tx_name), 5000)
         except Exception as e:
             QMessageBox.warning(self, "GStreamer TX", str(e))
 
     def stop_embedded_test_tx(self):
-        if self.test_tx_proc is not None:
-            try:
-                self.test_tx_proc.terminate()
-                self.test_tx_proc.wait(timeout=0.6)
-            except Exception:
-                pass
-            self.test_tx_proc = None
+        kill_proc(self.test_tx_proc)
+        self.test_tx_proc = None
         self.test_tx_name = ""
 
     def _open_test_suite(self):
@@ -2679,40 +2756,63 @@ class ST2110MultiViewer(QMainWindow):
         if not path:
             return
         data = {
+            "app_version": APP_VERSION,
             "lang": self.current_lang,
             "theme": self.current_theme,
             "nmos_url": self.txt_nmos_url.text().strip(),
             "grid_count": self.cmb_layout.currentData(),
             "channels": [
-                {"sdp": ch.saved_sdp_content, "solo": ch.solo_enabled, "audio_out": ch.selected_audio_device}
+                {
+                    "sdp": ch.saved_sdp_content,
+                    "solo": ch.solo_enabled,
+                    "audio_out": ch.selected_audio_device.get("label") if isinstance(ch.selected_audio_device, dict) else None,
+                    "audio_stream": ch.audio_stream_index,
+                }
                 for ch in self.channel_widgets
             ]
         }
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            QMessageBox.critical(self, "Profile", str(e))
+            return
         self.status_bar.showMessage(self.tr_text("preset_saved", path=path), 4000)
 
     def _load_preset(self):
         path, _ = QFileDialog.getOpenFileName(self, "Load Profile", "", "JSON Files (*.json);;All Files (*)")
         if not path:
             return
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            QMessageBox.critical(self, "Profile", str(e))
+            return
+
+        idx_lang = self.cmb_lang.findData(data.get("lang"))
+        if idx_lang >= 0:
+            self.cmb_lang.setCurrentIndex(idx_lang)
+        if data.get("theme") in ("dark", "light"):
+            self.apply_theme(data["theme"])
+        idx_grid = self.cmb_layout.findData(data.get("grid_count"))
+        if idx_grid >= 0:
+            self.cmb_layout.setCurrentIndex(idx_grid)
         if data.get("nmos_url"):
             self.txt_nmos_url.setText(data["nmos_url"])
+
         for i, ch_cfg in enumerate(data.get("channels", [])):
-            if i < len(self.channel_widgets):
-                self.channel_widgets[i].set_solo(bool(ch_cfg.get("solo", i == 0)))
-                saved_aud = ch_cfg.get("audio_out")
-                if hasattr(self.channel_widgets[i], "cmb_ch_audio"):
-                    idx_a = self.channel_widgets[i].cmb_ch_audio.findData(saved_aud)
-                    if idx_a >= 0:
-                        self.channel_widgets[i].cmb_ch_audio.setCurrentIndex(idx_a)
-                    elif saved_aud:
-                        self.channel_widgets[i].cmb_ch_audio.addItem(saved_aud, saved_aud)
-                        self.channel_widgets[i].cmb_ch_audio.setCurrentIndex(self.channel_widgets[i].cmb_ch_audio.count() - 1)
-                if ch_cfg.get("sdp"):
-                    self.channel_widgets[i].play_sdp_content(ch_cfg["sdp"])
+            if i >= len(self.channel_widgets):
+                break
+            ch = self.channel_widgets[i]
+            ch.set_solo(bool(ch_cfg.get("solo", False)))
+            ch.select_audio_by_label(ch_cfg.get("audio_out"))
+            try:
+                ch.audio_stream_index = int(ch_cfg.get("audio_stream", 0) or 0)
+            except (TypeError, ValueError):
+                ch.audio_stream_index = 0
+            if ch_cfg.get("sdp"):
+                ch.play_sdp_content(ch_cfg["sdp"])
         self.status_bar.showMessage(self.tr_text("preset_loaded", path=path), 4000)
 
     def _on_layout_changed(self, idx: int):
@@ -2785,25 +2885,24 @@ class ST2110MultiViewer(QMainWindow):
         for ch in self.channel_widgets:
             ch.retranslate_ui()
 
-        if HAS_GI and Gst is not None:
-            gst_ver = ".".join(map(str, Gst.version()[:3]))
-        else:
-            gst_ver = "CLI/Runtime"
-        self.status_bar.showMessage(self.tr_text("ready_bar", ver=gst_ver))
+        if not hasattr(self, "_gst_version_text"):
+            self._gst_version_text = get_gst_version() or "NOT FOUND"
+        self.status_bar.showMessage(self.tr_text("ready_bar", ver=self._gst_version_text))
 
     def cleanup_all(self):
+        if getattr(self, "_cleaned_up", False):
+            return
+        self._cleaned_up = True
         self.stop_embedded_test_tx()
         for ch in self.channel_widgets:
             try:
-                if hasattr(ch, "vu_timer") and ch.vu_timer:
-                    ch.vu_timer.stop()
+                ch.vu_timer.stop()
             except Exception:
                 pass
         for win in list(self.ext_monitor_windows.values()):
             try:
-                win.hide()
+                win._closed_flag = True
                 win.close()
-                win.deleteLater()
             except Exception:
                 pass
         self.ext_monitor_windows.clear()
@@ -2812,72 +2911,14 @@ class ST2110MultiViewer(QMainWindow):
                 ch.stop_pipeline()
             except Exception:
                 pass
-        if HAS_GI and Gst is not None:
-            try:
-                Gst.deinit()
-            except Exception:
-                pass
 
     def closeEvent(self, event):
         self.cleanup_all()
         event.accept()
-        QTimer.singleShot(50, _force_clean_exit)
-
-
-def _schedule_temp_cleanup():
-    if not sys.platform.startswith("win"):
-        return
-    try:
-        temp_root = os.environ.get("TEMP") or os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\kamil"), "AppData", "Local", "Temp")
-        meipass = getattr(sys, "_MEIPASS", "")
-        targets = []
-        if meipass and os.path.isdir(meipass):
-            targets.append(meipass)
-        run_dir = os.path.join(temp_root, "Technoscope2110_Run")
-        if os.path.isdir(run_dir):
-            for entry in os.listdir(run_dir):
-                full_p = os.path.join(run_dir, entry)
-                if os.path.isdir(full_p) and entry.startswith("_MEI"):
-                    targets.append(full_p)
-        if not targets:
-            return
-        quoted = "; ".join([f"'{t.replace(chr(39), chr(39)*2)}'" for t in targets])
-        ps_script = (
-            f"Start-Sleep -Milliseconds 1200; "
-            f"@({quoted}) | ForEach-Object {{ "
-            f"  for ($i=0; $i -lt 5; $i++) {{ "
-            f"    try {{ Remove-Item -LiteralPath $_ -Recurse -Force -ErrorAction Stop; break }} "
-            f"    catch {{ Start-Sleep -Milliseconds 400 }} "
-            f"  }} "
-            f"}}"
-        )
-        subprocess.Popen(
-            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            creationflags=(
-                getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                | getattr(subprocess, "DETACHED_PROCESS", 0)
-                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            )
-        )
-    except Exception:
-        pass
-
-
-def _force_clean_exit():
-    _schedule_temp_cleanup()
-    try:
-        app = QApplication.instance()
-        if app is not None:
-            app.quit()
-    except Exception:
-        pass
-    os._exit(0)
 
 
 _ACTIVE_WINDOW: ST2110MultiViewer | None = None
+
 
 def _atexit_cleanup():
     if _ACTIVE_WINDOW is not None:
@@ -2885,7 +2926,6 @@ def _atexit_cleanup():
             _ACTIVE_WINDOW.cleanup_all()
         except Exception:
             pass
-    _schedule_temp_cleanup()
 
 atexit.register(_atexit_cleanup)
 
@@ -2896,8 +2936,11 @@ if __name__ == "__main__":
     window = ST2110MultiViewer()
     _ACTIVE_WINDOW = window
     window.show()
+    rc = 0
     try:
-        app.exec()
+        rc = app.exec()
     finally:
         window.cleanup_all()
-        _force_clean_exit()
+    # All gst-launch children are already terminated above; exit hard so that
+    # blocked pipe-reader threads can never keep the process alive.
+    os._exit(rc)
