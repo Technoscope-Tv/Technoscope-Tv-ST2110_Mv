@@ -82,7 +82,7 @@ try:
 except Exception:
     HAS_GI = False
 
-APP_VERSION = "v2.00"
+APP_VERSION = "v2.01"
 APP_AUTHOR = "Kamil Özgen"
 APP_BRAND = "Technoscope"
 
@@ -322,7 +322,7 @@ TRANSLATIONS = {
 # =====================================================================
 MANUAL_HTML = {
     "en": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.00) — Comprehensive User Manual</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.01) — Comprehensive User Manual</h2>
     <h3>1. Network Card (NIC) &amp; Auto NMOS Registry</h3>
     <p>Select the network interface connected to your ST 2110 media network from <b>NIC</b>. Multicast IGMP subscriptions bind directly to the selected interface, and the <b>NMOS Registry</b> address updates automatically to match that subnet (you can also edit it manually and click <b>NMOS Scan</b> to discover IS-04 senders).</p>
     <h3>2. SDP Loading, Playback, Copying &amp; Editor</h3>
@@ -342,7 +342,7 @@ MANUAL_HTML = {
     <p>Save and restore full multi-channel SDP and solo configurations via <b>Save Profile</b> and <b>Load Profile</b>. Switch between Dark and Light mode anytime using the theme button; closing the application cleanly releases pipelines and temporary runtime directories.</p>
     """,
     "tr": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.00) — Kapsamlı Kullanma Kılavuzu</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.01) — Kapsamlı Kullanma Kılavuzu</h2>
     <h3>1. Ağ Kartı (NIC) ve Otomatik NMOS Registry</h3>
     <p>Üst bölümdeki <b>Ağ Kartı (NIC)</b> açılır kutusundan ST 2110 yayın ağınıza bağlı kartı seçin. Multicast IGMP katılımları seçili ağ kartına bağlanır ve <b>NMOS Registry</b> adresi seçilen kartın alt ağına göre otomatik güncellenir (isterseniz adresi elle değiştirip <b>NMOS Tara</b> ile IS-04 kaynaklarını arayabilirsiniz).</p>
     <h3>2. .SDP Yükleme, Başlatma, Panoya Kopyalama ve SDP Düzenleyici</h3>
@@ -362,7 +362,7 @@ MANUAL_HTML = {
     <p>Kanal SDP'lerini ve Solo durumlarını <b>Profil Kaydet</b> ve <b>Profil Yükle</b> ile <code>.json</code> olarak saklayıp geri çağırabilirsiniz. Üstteki tema düğmesiyle Koyu ve Açık mod arasında geçiş yapabilirsiniz; uygulama kapatıldığında akışlar ve geçici çalışma klasörleri temizlenir.</p>
     """,
     "de": """
-    <h2>Technoscope ST 2110 MultiViewer (v2.00) — Ausführliches Benutzerhandbuch</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.01) — Ausführliches Benutzerhandbuch</h2>
     <h3>1. Netzwerkkarte (NIC) &amp; Automatische NMOS-Registry</h3>
     <p>Wählen Sie unter <b>Netzwerkkarte</b> die Schnittstelle Ihres ST-2110-Netzwerks. Multicast-IGMP nutzt diese Karte, und die <b>NMOS-Registry</b>-Adresse wird automatisch an das Subnetz angepasst (manuelle Anpassung und <b>NMOS Scan</b> für IS-04-Sender sind ebenfalls möglich).</p>
     <h3>2. .SDP Laden, Starten, Kopieren &amp; SDP-Editor</h3>
@@ -1006,7 +1006,7 @@ class ChannelWidget(QFrame):
         self.saved_sdp_content: str | None = None
         self.current_levels = (-60.0, -60.0)
         self._last_error_text = ""
-        self.solo_enabled = (channel_index == 0)
+        self.solo_enabled = False
         self.selected_audio_device: str | None = None
 
         self._build_ui()
@@ -1113,6 +1113,12 @@ class ChannelWidget(QFrame):
         controls.addWidget(self.btn_edit_sdp)
         controls.addWidget(self.btn_stop)
         root.addLayout(controls)
+
+    def _restart_for_audio_change(self):
+        if self.mode == "playing" and self.saved_sdp_content:
+            self.play_sdp_content(self.saved_sdp_content)
+        elif self.mode == "test":
+            self.start_test_signal()
 
     def _toggle_safe_area(self, checked: bool):
         self.video_surface.show_safe_area = checked
@@ -1234,6 +1240,8 @@ class ChannelWidget(QFrame):
     def _on_ch_audio_changed(self, idx: int):
         self.selected_audio_device = self.cmb_ch_audio.itemData(idx)
         self.clicked.emit(self.channel_index)
+        if self.mode in ("playing", "test"):
+            self._restart_for_audio_change()
 
     def _effective_audio_device(self) -> str | None:
         if self.selected_audio_device:
@@ -1932,6 +1940,7 @@ class ST2110MultiViewer(QMainWindow):
         self.cmb_audio_out = QComboBox()
         self.cmb_audio_out.setMinimumWidth(190)
         self._populate_audio_devices()
+        self.cmb_audio_out.currentIndexChanged.connect(lambda _idx: self._refresh_all_audio_sinks())
 
         self.lbl_vid_out = QLabel()
         self.cmb_vid_out = QComboBox()
@@ -2053,8 +2062,16 @@ class ST2110MultiViewer(QMainWindow):
 
     def set_solo_channel(self, index: int):
         self.select_channel(index)
+        target_ch = self.channel_widgets[index]
+        new_state = not target_ch.solo_enabled
         for i, ch in enumerate(self.channel_widgets):
-            ch.set_solo(i == index)
+            ch.set_solo(i == index and new_state)
+        self._refresh_all_audio_sinks()
+
+    def _refresh_all_audio_sinks(self):
+        for ch in self.channel_widgets:
+            if ch.mode in ("playing", "test"):
+                ch._restart_for_audio_change()
 
     def _send_channel_to_output(self, index: int):
         try:
