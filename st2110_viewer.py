@@ -82,7 +82,7 @@ try:
 except Exception:
     HAS_GI = False
 
-APP_VERSION = "v1.59"
+APP_VERSION = "v2.00"
 APP_AUTHOR = "Kamil Özgen"
 APP_BRAND = "Technoscope"
 
@@ -118,6 +118,7 @@ TRANSLATIONS = {
         "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
         "tool_title": "ST 2110 MultiViewer",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Output Monitor",
+        "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Output Monitor",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
         "contact": "Contact",
         "github": "GitHub",
@@ -150,6 +151,7 @@ TRANSLATIONS = {
         "btn_solo": "Solo",
         "btn_safe": "Safe",
         "btn_send_out": "Send Out",
+        "ch_audio_out": "Audio Out:",
         "status_idle": "IDLE — No Signal",
         "status_ready_sdp": "SDP READY — {info}",
         "status_playing": "LIVE — {info}",
@@ -183,6 +185,7 @@ TRANSLATIONS = {
         "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
         "tool_title": "ST 2110 MultiViewer",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante ve Çoklu Çıkış Monitörü",
+        "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante ve Çoklu Çıkış Monitörü",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
         "contact": "İletişim",
         "github": "GitHub",
@@ -215,6 +218,7 @@ TRANSLATIONS = {
         "btn_solo": "Solo",
         "btn_safe": "Safe",
         "btn_send_out": "Çıkışa Ver",
+        "ch_audio_out": "Ses Çıkışı:",
         "status_idle": "BOŞTA — Sinyal Yok",
         "status_ready_sdp": "SDP HAZIR — {info}",
         "status_playing": "CANLI — {info}",
@@ -248,6 +252,7 @@ TRANSLATIONS = {
         "app_title": f"ST 2110 MultiViewer — {APP_BRAND} {APP_VERSION}",
         "tool_title": "ST 2110 MultiViewer",
         "tool_sub": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Ausgangsmonitor",
+        "subtitle": "SMPTE ST 2110-20/30, NMOS IS-04, Dante & Multi-Ausgangsmonitor",
         "byline": f"by {APP_AUTHOR} · {APP_BRAND} · {APP_VERSION}",
         "contact": "Kontakt",
         "github": "GitHub",
@@ -280,6 +285,7 @@ TRANSLATIONS = {
         "btn_solo": "Solo",
         "btn_safe": "Safe",
         "btn_send_out": "Ausgeben",
+        "ch_audio_out": "Audio-Ausgang:",
         "status_idle": "BEREIT — Kein Signal",
         "status_ready_sdp": "SDP BEREIT — {info}",
         "status_playing": "LIVE — {info}",
@@ -316,7 +322,7 @@ TRANSLATIONS = {
 # =====================================================================
 MANUAL_HTML = {
     "en": """
-    <h2>Technoscope ST 2110 MultiViewer (v1.56) — Comprehensive User Manual</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.00) — Comprehensive User Manual</h2>
     <h3>1. Network Card (NIC) &amp; Auto NMOS Registry</h3>
     <p>Select the network interface connected to your ST 2110 media network from <b>NIC</b>. Multicast IGMP subscriptions bind directly to the selected interface, and the <b>NMOS Registry</b> address updates automatically to match that subnet (you can also edit it manually and click <b>NMOS Scan</b> to discover IS-04 senders).</p>
     <h3>2. SDP Loading, Playback, Copying &amp; Editor</h3>
@@ -336,7 +342,7 @@ MANUAL_HTML = {
     <p>Save and restore full multi-channel SDP and solo configurations via <b>Save Profile</b> and <b>Load Profile</b>. Switch between Dark and Light mode anytime using the theme button; closing the application cleanly releases pipelines and temporary runtime directories.</p>
     """,
     "tr": """
-    <h2>Technoscope ST 2110 MultiViewer (v1.56) — Kapsamlı Kullanma Kılavuzu</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.00) — Kapsamlı Kullanma Kılavuzu</h2>
     <h3>1. Ağ Kartı (NIC) ve Otomatik NMOS Registry</h3>
     <p>Üst bölümdeki <b>Ağ Kartı (NIC)</b> açılır kutusundan ST 2110 yayın ağınıza bağlı kartı seçin. Multicast IGMP katılımları seçili ağ kartına bağlanır ve <b>NMOS Registry</b> adresi seçilen kartın alt ağına göre otomatik güncellenir (isterseniz adresi elle değiştirip <b>NMOS Tara</b> ile IS-04 kaynaklarını arayabilirsiniz).</p>
     <h3>2. .SDP Yükleme, Başlatma, Panoya Kopyalama ve SDP Düzenleyici</h3>
@@ -356,7 +362,7 @@ MANUAL_HTML = {
     <p>Kanal SDP'lerini ve Solo durumlarını <b>Profil Kaydet</b> ve <b>Profil Yükle</b> ile <code>.json</code> olarak saklayıp geri çağırabilirsiniz. Üstteki tema düğmesiyle Koyu ve Açık mod arasında geçiş yapabilirsiniz; uygulama kapatıldığında akışlar ve geçici çalışma klasörleri temizlenir.</p>
     """,
     "de": """
-    <h2>Technoscope ST 2110 MultiViewer (v1.56) — Ausführliches Benutzerhandbuch</h2>
+    <h2>Technoscope ST 2110 MultiViewer (v2.00) — Ausführliches Benutzerhandbuch</h2>
     <h3>1. Netzwerkkarte (NIC) &amp; Automatische NMOS-Registry</h3>
     <p>Wählen Sie unter <b>Netzwerkkarte</b> die Schnittstelle Ihres ST-2110-Netzwerks. Multicast-IGMP nutzt diese Karte, und die <b>NMOS-Registry</b>-Adresse wird automatisch an das Subnetz angepasst (manuelle Anpassung und <b>NMOS Scan</b> für IS-04-Sender sind ebenfalls möglich).</p>
     <h3>2. .SDP Laden, Starten, Kopieren &amp; SDP-Editor</h3>
@@ -848,22 +854,32 @@ class ExternalMonitorWindow(QWidget):
     closed = pyqtSignal()
 
     def __init__(self, title: str, show_safe: bool = False):
-        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+        super().__init__(None, Qt.WindowType.Window)
         self.setWindowTitle(title)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setStyleSheet("background-color: #000000;")
         self._pixmap: QPixmap | None = None
+        self._closed_flag = False
         self.show_safe_area = show_safe
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.close)
 
     def set_frame_rgb(self, raw_bytes: bytes, width: int, height: int):
-        qimg = QImage(raw_bytes, width, height, width * 3, QImage.Format.Format_RGB888).copy()
-        self._pixmap = QPixmap.fromImage(qimg)
-        self.update()
+        if self._closed_flag or not raw_bytes or width <= 0 or height <= 0:
+            return
+        if len(raw_bytes) < width * height * 3:
+            return
+        try:
+            qimg = QImage(raw_bytes, width, height, width * 3, QImage.Format.Format_RGB888).copy()
+            if not qimg.isNull():
+                self._pixmap = QPixmap.fromImage(qimg)
+                self.update()
+        except Exception:
+            pass
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor("#000000"))
-        if self._pixmap and not self._pixmap.isNull():
+        if self._pixmap and not self._pixmap.isNull() and self.width() > 1 and self.height() > 1:
             scaled = self._pixmap.scaled(
                 self.size(),
                 Qt.AspectRatioMode.KeepAspectRatio,
@@ -878,6 +894,8 @@ class ExternalMonitorWindow(QWidget):
         self.close()
 
     def closeEvent(self, event):
+        self._closed_flag = True
+        self._pixmap = None
         self.closed.emit()
         event.accept()
 
@@ -989,6 +1007,7 @@ class ChannelWidget(QFrame):
         self.current_levels = (-60.0, -60.0)
         self._last_error_text = ""
         self.solo_enabled = (channel_index == 0)
+        self.selected_audio_device: str | None = None
 
         self._build_ui()
         self.frame_ready.connect(self.video_surface.set_frame_rgb)
@@ -1003,9 +1022,12 @@ class ChannelWidget(QFrame):
         return self.main_window.tr_text(key, **kwargs)
 
     def _forward_to_ext_monitor(self, raw_bytes: bytes, width: int, height: int):
-        ext_win = self.main_window.ext_monitor_windows.get(self.channel_index)
-        if ext_win is not None and ext_win.isVisible():
-            ext_win.set_frame_rgb(raw_bytes, width, height)
+        try:
+            ext_win = self.main_window.ext_monitor_windows.get(self.channel_index)
+            if ext_win is not None and not getattr(ext_win, "_closed_flag", False) and ext_win.isVisible():
+                ext_win.set_frame_rgb(raw_bytes, width, height)
+        except RuntimeError:
+            self.main_window.ext_monitor_windows.pop(self.channel_index, None)
 
     def _build_ui(self):
         root = QVBoxLayout(self)
@@ -1048,6 +1070,17 @@ class ChannelWidget(QFrame):
         center.addWidget(self.video_surface, stretch=1)
         center.addWidget(self.vu_meter)
         root.addLayout(center, stretch=1)
+
+        audio_row = QHBoxLayout()
+        audio_row.setSpacing(5)
+        self.lbl_ch_audio = QLabel(self._tr("ch_audio_out"))
+        self.lbl_ch_audio.setStyleSheet("font-size: 11px; color: #9aa2b1;")
+        self.cmb_ch_audio = QComboBox()
+        self.cmb_ch_audio.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.cmb_ch_audio.currentIndexChanged.connect(self._on_ch_audio_changed)
+        audio_row.addWidget(self.lbl_ch_audio)
+        audio_row.addWidget(self.cmb_ch_audio, stretch=1)
+        root.addLayout(audio_row)
 
         controls = QHBoxLayout()
         controls.setSpacing(5)
@@ -1117,6 +1150,10 @@ class ChannelWidget(QFrame):
         self.btn_solo.setText(self._tr("btn_solo"))
         self.btn_safe.setText(self._tr("btn_safe"))
         self.btn_send_out.setText(self._tr("btn_send_out"))
+        if hasattr(self, "lbl_ch_audio"):
+            self.lbl_ch_audio.setText(self._tr("ch_audio_out"))
+        if hasattr(self, "cmb_ch_audio") and self.cmb_ch_audio.count() > 0:
+            self.cmb_ch_audio.setItemText(0, self._tr("audio_auto"))
         self._refresh_status_label()
 
     def _refresh_status_label(self):
@@ -1176,20 +1213,84 @@ class ChannelWidget(QFrame):
             iface_prop = f' multicast-iface="{iface_val}"'
         return f'udpsrc address={ip} port={port} auto-multicast=true{iface_prop} caps="{caps}"'
 
+    def populate_audio_choices(self, devices: list[str], default_label: str):
+        if not hasattr(self, "cmb_ch_audio"):
+            return
+        prev = self.selected_audio_device
+        self.cmb_ch_audio.blockSignals(True)
+        self.cmb_ch_audio.clear()
+        self.cmb_ch_audio.addItem(default_label, None)
+        for dev in devices:
+            self.cmb_ch_audio.addItem(dev, dev)
+        if prev:
+            idx = self.cmb_ch_audio.findData(prev)
+            if idx >= 0:
+                self.cmb_ch_audio.setCurrentIndex(idx)
+            else:
+                self.cmb_ch_audio.addItem(prev, prev)
+                self.cmb_ch_audio.setCurrentIndex(self.cmb_ch_audio.count() - 1)
+        self.cmb_ch_audio.blockSignals(False)
+
+    def _on_ch_audio_changed(self, idx: int):
+        self.selected_audio_device = self.cmb_ch_audio.itemData(idx)
+        self.clicked.emit(self.channel_index)
+
+    def _effective_audio_device(self) -> str | None:
+        if self.selected_audio_device:
+            return self.selected_audio_device
+        return self.main_window.get_selected_audio_device()
+
+    def _should_play_audio(self) -> bool:
+        any_solo = any(ch.solo_enabled for ch in getattr(self.main_window, "channel_widgets", []))
+        if any_solo:
+            return bool(self.solo_enabled or self.selected_audio_device)
+        return True
+
     def _audio_sink_chain(self) -> str:
-        if not self.solo_enabled:
+        if not self._should_play_audio():
             return "fakesink sync=false"
-        audio_dev = self.main_window.get_selected_audio_device()
+        audio_dev = self._effective_audio_device()
         if audio_dev and sys.platform.startswith("win"):
             safe_dev = audio_dev.replace('"', "")
-            return f'audioconvert ! level interval=50000000 ! wasapisink device="{safe_dev}" sync=false'
-        return "audioconvert ! level interval=50000000 ! autoaudiosink sync=false"
+            return f'audioconvert ! audioresample ! level interval=50000000 ! wasapisink device="{safe_dev}" sync=false'
+        return "audioconvert ! audioresample ! level interval=50000000 ! autoaudiosink sync=false"
 
-    def _card_video_sink_chain(self) -> str | None:
+    def _resolve_card_output_caps(self, width: int, height: int) -> tuple[int, int]:
+        target = self.main_window.get_selected_video_target() if self.main_window else None
+        if not target or target.get("kind") != "decklink":
+            return width, height
+        if HAS_GI and Gst is not None:
+            try:
+                feat = Gst.Registry.get().find_feature("decklinkvideosink")
+                if feat is not None:
+                    factory = feat.get_element_factory()
+                    if factory is not None:
+                        elem = factory.create(None)
+                        if elem is not None:
+                            pad = elem.get_static_pad("sink")
+                            if pad is not None:
+                                caps = pad.query_caps(None)
+                                if caps and not caps.is_empty() and not caps.is_any():
+                                    st = caps.get_structure(0)
+                                    w_val = st.get_value("width")
+                                    h_val = st.get_value("height")
+                                    if isinstance(w_val, int) and isinstance(h_val, int) and w_val > 0 and h_val > 0:
+                                        return w_val, h_val
+            except Exception:
+                pass
+        return width, height
+
+    def _card_video_sink_chain(self, width: int = 1920, height: int = 1080) -> str | None:
         target = self.main_window.get_selected_video_target()
         if target and target.get("kind") == "decklink":
             dev_num = target.get("device_number", 0)
-            return f" ! tee name=vsplit vsplit. ! queue max-size-buffers=2 leaky=downstream ! videoconvert ! decklinkvideosink device-number={dev_num} sync=false vsplit. ! queue max-size-buffers=2 leaky=downstream"
+            out_w, out_h = self._resolve_card_output_caps(width, height)
+            return (
+                f" ! tee name=vsplit vsplit. ! queue max-size-buffers=2 leaky=downstream ! "
+                f"videoscale ! video/x-raw,width={out_w},height={out_h} ! videoconvert ! "
+                f"decklinkvideosink device-number={dev_num} sync=false "
+                f"vsplit. ! queue max-size-buffers=2 leaky=downstream"
+            )
         return None
 
     def play_sdp_content(self, sdp_content: str):
@@ -1206,7 +1307,7 @@ class ChannelWidget(QFrame):
         if nic_info:
             info_tokens.append(f"NIC:{nic_info['ip']}")
 
-        card_branch = self._card_video_sink_chain()
+        card_branch = self._card_video_sink_chain(parsed['video']['width'] if parsed.get('video') else 1920, parsed['video']['height'] if parsed.get('video') else 1080)
         if card_branch:
             info_tokens.append("CardOut")
 
@@ -1409,7 +1510,7 @@ class ChannelWidget(QFrame):
         self._refresh_status_label()
 
     def _update_vu_ui(self):
-        if self.mode in ("playing", "test") and self.solo_enabled:
+        if self.mode in ("playing", "test") and self._should_play_audio():
             self.vu_meter.set_levels(*self.current_levels)
         else:
             self.vu_meter.reset()
@@ -1642,10 +1743,13 @@ class ST2110MultiViewer(QMainWindow):
             self.txt_nmos_url.setText(nic["suggested_nmos"])
 
     def _populate_audio_devices(self):
+        devs = get_windows_audio_outputs()
         self.cmb_audio_out.clear()
         self.cmb_audio_out.addItem(self.tr_text("audio_auto"), None)
-        for dev in get_windows_audio_outputs():
+        for dev in devs:
             self.cmb_audio_out.addItem(dev, dev)
+        for ch in getattr(self, "channel_widgets", []):
+            ch.populate_audio_choices(devs, self.tr_text("audio_auto"))
 
     def _populate_video_targets(self):
         self.cmb_vid_out.clear()
@@ -1891,8 +1995,10 @@ class ST2110MultiViewer(QMainWindow):
         self.grid_layout.setSpacing(8)
         sec2_lay.addWidget(self.grid_container, stretch=1)
 
+        devs = get_windows_audio_outputs()
         for i in range(4):
             ch = ChannelWidget(i, self)
+            ch.populate_audio_choices(devs, self.tr_text("audio_auto"))
             ch.clicked.connect(self.select_channel)
             ch.solo_requested.connect(self.set_solo_channel)
             ch.send_output_requested.connect(self._send_channel_to_output)
@@ -1951,6 +2057,30 @@ class ST2110MultiViewer(QMainWindow):
             ch.set_solo(i == index)
 
     def _send_channel_to_output(self, index: int):
+        try:
+            self._send_channel_to_output_impl(index)
+        except Exception as e:
+            self.status_bar.showMessage(f"Send Out error: {e}", 5000)
+
+    def _open_monitor_window_for_screen(self, index: int, title: str, screen):
+        old_win = self.ext_monitor_windows.pop(index, None)
+        if old_win is not None:
+            try:
+                old_win._closed_flag = True
+                old_win.close()
+            except Exception:
+                pass
+
+        win = ExternalMonitorWindow(title)
+        if screen is not None:
+            geom = screen.geometry()
+            win.move(geom.topLeft())
+            win.resize(geom.size())
+        win.show()
+        win.showFullScreen()
+        self.ext_monitor_windows[index] = win
+
+    def _send_channel_to_output_impl(self, index: int):
         target = self.get_selected_video_target()
         if not target:
             self._populate_video_targets()
@@ -1962,35 +2092,11 @@ class ST2110MultiViewer(QMainWindow):
             sc_idx = target.get("screen_index", 0)
             screens = QGuiApplication.screens()
             screen = screens[sc_idx] if 0 <= sc_idx < len(screens) else QGuiApplication.primaryScreen()
-
-            old_win = self.ext_monitor_windows.get(index)
-            if old_win is not None:
-                old_win.close()
-
-            win = ExternalMonitorWindow(f"Technoscope CH{index + 1}")
-            if screen is not None:
-                win.setGeometry(screen.geometry())
-                win.windowHandle()
-                win.createWinId()
-                if win.windowHandle():
-                    win.windowHandle().setScreen(screen)
-            win.showFullScreen()
-            self.ext_monitor_windows[index] = win
+            self._open_monitor_window_for_screen(index, f"Technoscope CH{index + 1}", screen)
         elif target.get("kind") in ("decklink", "card_window"):
             screens = QGuiApplication.screens()
-            # If a secondary screen exists, send window there; otherwise open dedicated output window
             target_screen = screens[1] if len(screens) > 1 else QGuiApplication.primaryScreen()
-            old_win = self.ext_monitor_windows.get(index)
-            if old_win is not None:
-                old_win.close()
-            win = ExternalMonitorWindow(f"{target.get('label', 'Card Out')} — CH{index + 1}")
-            if target_screen is not None:
-                win.setGeometry(target_screen.geometry())
-                win.createWinId()
-                if win.windowHandle():
-                    win.windowHandle().setScreen(target_screen)
-            win.showFullScreen()
-            self.ext_monitor_windows[index] = win
+            self._open_monitor_window_for_screen(index, f"{target.get('label', 'Card Out')} — CH{index + 1}", target_screen)
             ch = self.channel_widgets[index]
             if target.get("kind") == "decklink":
                 if ch.saved_sdp_content:
@@ -2015,7 +2121,7 @@ class ST2110MultiViewer(QMainWindow):
             "nmos_url": self.txt_nmos_url.text().strip(),
             "grid_count": self.cmb_layout.currentData(),
             "channels": [
-                {"sdp": ch.saved_sdp_content, "solo": ch.solo_enabled}
+                {"sdp": ch.saved_sdp_content, "solo": ch.solo_enabled, "audio_out": ch.selected_audio_device}
                 for ch in self.channel_widgets
             ]
         }
@@ -2034,6 +2140,14 @@ class ST2110MultiViewer(QMainWindow):
         for i, ch_cfg in enumerate(data.get("channels", [])):
             if i < len(self.channel_widgets):
                 self.channel_widgets[i].set_solo(bool(ch_cfg.get("solo", i == 0)))
+                saved_aud = ch_cfg.get("audio_out")
+                if hasattr(self.channel_widgets[i], "cmb_ch_audio"):
+                    idx_a = self.channel_widgets[i].cmb_ch_audio.findData(saved_aud)
+                    if idx_a >= 0:
+                        self.channel_widgets[i].cmb_ch_audio.setCurrentIndex(idx_a)
+                    elif saved_aud:
+                        self.channel_widgets[i].cmb_ch_audio.addItem(saved_aud, saved_aud)
+                        self.channel_widgets[i].cmb_ch_audio.setCurrentIndex(self.channel_widgets[i].cmb_ch_audio.count() - 1)
                 if ch_cfg.get("sdp"):
                     self.channel_widgets[i].play_sdp_content(ch_cfg["sdp"])
         self.status_bar.showMessage(self.tr_text("preset_loaded", path=path), 4000)
