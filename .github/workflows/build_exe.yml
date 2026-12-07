@@ -31,7 +31,7 @@ jobs:
         id: build
         shell: pwsh
         run: |
-          $ver = "v1.59"
+          $ver = "v1.60"
           echo "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           if (Test-Path "logo.ico") { pyinstaller --noconfirm --clean --onefile --windowed --icon "logo.ico" --runtime-tmpdir "%TEMP%\Technoscope2110_Run" --name "Technoscope_ST2110_MultiViewer_$ver" st2110_viewer.py } else { pyinstaller --noconfirm --clean --onefile --windowed --name "Technoscope_ST2110_MultiViewer_$ver" st2110_viewer.py }
 
