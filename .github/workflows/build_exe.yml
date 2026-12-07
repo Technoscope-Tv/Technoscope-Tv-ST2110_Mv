@@ -1,4 +1,4 @@
-name: Build Windows EXE (2110 Monitor)
+name: Build Windows EXE (ST 2110 MultiViewer)
 
 on:
   push:
@@ -27,18 +27,37 @@ jobs:
           python -m pip install --upgrade pip
           pip install PyQt6 requests pyinstaller
 
-      - name: Build Windows EXE
-        id: build
+      # Version comes from APP_VERSION in st2110_viewer.py (single source of truth).
+      # Bump APP_VERSION in the .py to publish a new release; pushes with the same
+      # version just refresh the .exe on the existing release.
+      - name: Read version from source
+        id: ver
         shell: pwsh
         run: |
-          $ver = "v2.03"
-          echo "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          if (Test-Path "logo.ico") { pyinstaller --noconfirm --clean --onefile --windowed --icon "logo.ico" --runtime-tmpdir "%TEMP%\Technoscope2110_Run" --name "Technoscope_2110_Monitor_$ver" st2110_viewer.py } else { pyinstaller --noconfirm --clean --onefile --windowed --name "Technoscope_2110_Monitor_$ver" st2110_viewer.py }
+          $m = Select-String -Path st2110_viewer.py -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $m) { throw "APP_VERSION not found in st2110_viewer.py" }
+          $ver = $m.Matches[0].Groups[1].Value
+          Write-Host "Version: $ver"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Syntax check
+        shell: pwsh
+        run: python -m py_compile st2110_viewer.py
+
+      - name: Build Windows EXE
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $piArgs = @('--noconfirm', '--clean', '--onefile', '--windowed',
+                      '--name', "Technoscope_ST2110_MultiViewer_$ver")
+          if (Test-Path "logo.ico") { $piArgs += @('--icon', 'logo.ico') }
+          pyinstaller @piArgs st2110_viewer.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Technoscope_2110_Monitor_${{ steps.build.outputs.version }}
+          name: Technoscope_ST2110_MultiViewer_${{ steps.ver.outputs.version }}
           path: dist/*.exe
 
       - name: Publish GitHub Release
@@ -46,11 +65,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $ver = "${{ steps.build.outputs.version }}"
+          $ver = "${{ steps.ver.outputs.version }}"
           $exePath = (Get-ChildItem -Path "dist/*.exe" | Select-Object -First 1).FullName
           gh release view "$ver" 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload "$ver" "$exePath" --clobber
           } else {
-            gh release create "$ver" "$exePath" --title "Technoscope 2110 Monitor $ver" --notes "Technoscope 2110 Monitor $ver"
+            gh release create "$ver" "$exePath" --target "${{ github.sha }}" --title "Technoscope ST 2110 MultiViewer $ver" --notes "Technoscope ST 2110 MultiViewer $ver"
           }
