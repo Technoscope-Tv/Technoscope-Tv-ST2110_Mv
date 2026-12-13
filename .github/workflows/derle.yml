@@ -1,0 +1,103 @@
+# main dalına her gönderimde Windows'ta derler ve test eder.
+# Kaynak koddaki AssemblyVersion (ör. 1.0.0.0 → v1.0) için henüz GitHub sürümü yoksa zip'i yayınlar.
+name: Derle ve yayınla
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  derle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Exe'yi derle
+        shell: pwsh
+        run: |
+          $ad = "Technoscope_ST2110_Monitor"
+          $kaynak = "St2110Monitor.cs"
+          $m = Select-String -Path $kaynak -Pattern 'AssemblyVersion\("(\d+)\.(\d+)\.' | Select-Object -First 1
+          if (-not $m) { throw "AssemblyVersion bulunamadı" }
+          $v = "v" + $m.Matches[0].Groups[1].Value + "." + $m.Matches[0].Groups[2].Value
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $csc = & $vswhere -latest -products * -find "MSBuild\**\Bin\Roslyn\csc.exe" | Select-Object -First 1
+          if (-not $csc) { throw "csc.exe bulunamadı" }
+          $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+          $exe = "${ad}_$v.exe"
+          & $csc /nologo /target:winexe /platform:anycpu /optimize+ /langversion:7.3 /codepage:65001 `
+            /lib:$fw /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.Web.Extensions.dll `
+            /win32icon:app.ico /resource:logo_small.png,logo.png `
+            /resource:kilavuz\tr.md,kilavuz-tr.md /resource:kilavuz\en.md,kilavuz-en.md /resource:kilavuz\de.md,kilavuz-de.md /out:$exe $kaynak
+          if ($LASTEXITCODE -ne 0) { throw "Derleme başarısız" }
+          "EXE=$exe" >> $env:GITHUB_ENV
+          "AD=$ad" >> $env:GITHUB_ENV
+          "SURUM=$v" >> $env:GITHUB_ENV
+      - name: Kendi kendine test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\$env:EXE" -ArgumentList "--selftest","selftest.txt" -Wait -PassThru
+          Get-Content selftest.txt
+          if ($p.ExitCode -ne 0) { throw "Test başarısız" }
+      - name: GStreamer kur (uçtan uca test için)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $v = "1.24.12"
+          $u = "https://gstreamer.freedesktop.org/data/pkg/windows/$v/msvc/gstreamer-1.0-msvc-x86_64-$v.msi"
+          Invoke-WebRequest -Uri $u -OutFile "$env:RUNNER_TEMP\gst.msi"
+          $p = Start-Process msiexec.exe -ArgumentList "/i", "`"$env:RUNNER_TEMP\gst.msi`"", "/qn", "ADDLOCAL=ALL" -Wait -PassThru
+          "msiexec: $($p.ExitCode)"
+          Get-ChildItem "C:\Program Files\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe", "C:\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+      - name: Uçtan uca test (GStreamer ile görüntü ve ses alma)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $p = Start-Process -FilePath ".\$env:EXE" -ArgumentList "--gsttest","gsttest.txt" -Wait -PassThru
+          if (Test-Path gsttest.txt) { Get-Content gsttest.txt }
+          if ($p.ExitCode -ne 0) { throw "Uçtan uca test başarısız" }
+      - name: Ekran görüntüleri
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force ekran | Out-Null
+          foreach ($d in "tr","en","de") { foreach ($t in "acik","koyu") {
+            $p = Start-Process -FilePath ".\$env:EXE" -ArgumentList "--ekran","ekran\st2110-$d-$t.png",$d,$t -Wait -PassThru
+            "st2110-$d-$t.png: $($p.ExitCode)"
+          } }
+      - name: Ekran görüntülerini repoya kaydet
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if (-not (Test-Path ekran/st2110-tr-acik.png)) { exit 0 }
+          git config user.name "technoscope-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ekran/*.png
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          git commit -m "Ekran görüntüleri güncellendi [skip ci]"
+          git push
+      - name: Zip'le
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force cikti | Out-Null
+          Copy-Item $env:EXE cikti/
+          Compress-Archive -Path cikti/* -DestinationPath "$($env:AD)_$($env:SURUM).zip" -Force
+          "ZIP=$($env:AD)_$($env:SURUM).zip" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: derleme
+          path: |
+            *.zip
+            selftest.txt
+            gsttest.txt
+      - name: Sürümü yayınla (yeni sürümse)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:SURUM *> $null
+          if ($LASTEXITCODE -eq 0) { "$env:SURUM zaten yayında, atlandı."; exit 0 }
+          $notlar = "surum-notlari/$env:SURUM.md"
+          if (-not (Test-Path $notlar)) { "Technoscope ST 2110 Monitor $env:SURUM" | Out-File -Encoding utf8 $notlar }
+          gh release create $env:SURUM $env:ZIP --target $env:GITHUB_SHA --title "Technoscope ST 2110 Monitor $($env:SURUM.TrimStart('v'))" --notes-file $notlar
