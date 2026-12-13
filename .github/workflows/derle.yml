@@ -48,7 +48,13 @@ jobs:
           Invoke-WebRequest -Uri $u -OutFile "$env:RUNNER_TEMP\gst.msi"
           $p = Start-Process msiexec.exe -ArgumentList "/i", "`"$env:RUNNER_TEMP\gst.msi`"", "/qn", "ADDLOCAL=ALL" -Wait -PassThru
           "msiexec: $($p.ExitCode)"
-          Get-ChildItem "C:\Program Files\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe", "C:\gstreamer\1.0\msvc_x86_64\bin\gst-launch-1.0.exe" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+          # MSI en çok boş yeri olan sürücüye (çoğu zaman D:) kurabilir; kökü bul ve sonraki adımlara ver
+          $kok = [Environment]::GetEnvironmentVariable("GSTREAMER_1_0_ROOT_MSVC_X86_64", "Machine")
+          "Makine ortam değişkeni: $kok"
+          if (-not $kok) { foreach ($d in "C:\gstreamer\1.0\msvc_x86_64\", "D:\gstreamer\1.0\msvc_x86_64\", "C:\Program Files\gstreamer\1.0\msvc_x86_64\") { if (Test-Path "$d\bin\gst-launch-1.0.exe") { $kok = $d } } }
+          if (-not $kok) { throw "gst-launch-1.0.exe bulunamadı" }
+          "GSTREAMER_1_0_ROOT_MSVC_X86_64=$kok" >> $env:GITHUB_ENV
+          Get-Item "$kok\bin\gst-launch-1.0.exe" | ForEach-Object { $_.FullName }
       - name: Uçtan uca test (GStreamer ile görüntü ve ses alma)
         shell: pwsh
         continue-on-error: true

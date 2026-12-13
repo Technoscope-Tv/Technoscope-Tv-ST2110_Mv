@@ -225,9 +225,14 @@ namespace Technoscope
             {
                 var k = Environment.GetEnvironmentVariable(d);
                 if (!string.IsNullOrEmpty(k)) yield return Path.Combine(k, "bin");
+                // Program GStreamer kurulmadan önce açıldıysa değişken süreçte yoktur: makine ayarından oku
+                string m = null;
+                try { m = Environment.GetEnvironmentVariable(d, EnvironmentVariableTarget.Machine); } catch { }
+                if (!string.IsNullOrEmpty(m) && m != k) yield return Path.Combine(m, "bin");
             }
             yield return @"C:\Program Files\gstreamer\1.0\msvc_x86_64\bin";
             yield return @"C:\gstreamer\1.0\msvc_x86_64\bin";
+            yield return @"D:\gstreamer\1.0\msvc_x86_64\bin";
             yield return @"C:\Program Files\gstreamer\1.0\mingw_x86_64\bin";
             yield return @"C:\gstreamer\1.0\mingw_x86_64\bin";
             foreach (var p in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
