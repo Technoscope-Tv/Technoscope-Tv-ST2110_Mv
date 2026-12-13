@@ -2552,7 +2552,7 @@ namespace Technoscope
             {
                 var mm = (int[])Array.CreateInstance(typeof(int), 10);
                 Marshal.Copy(m.LParam, mm, 0, 10);
-                mm[6] = mm[8] = 4000; mm[7] = mm[9] = 3000; // ptMaxTrackSize, ptMaxSize
+                mm[2] = mm[8] = 4000; mm[3] = mm[9] = 3000; // ptMaxSize, ptMaxTrackSize
                 Marshal.Copy(mm, 0, m.LParam, 10);
             }
         }

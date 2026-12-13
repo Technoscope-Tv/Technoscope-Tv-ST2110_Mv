@@ -43,7 +43,7 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          $v = "1.24.12"
+          $v = "1.24.13"
           $u = "https://gstreamer.freedesktop.org/data/pkg/windows/$v/msvc/gstreamer-1.0-msvc-x86_64-$v.msi"
           Invoke-WebRequest -Uri $u -OutFile "$env:RUNNER_TEMP\gst.msi"
           $p = Start-Process msiexec.exe -ArgumentList "/i", "`"$env:RUNNER_TEMP\gst.msi`"", "/qn", "ADDLOCAL=ALL" -Wait -PassThru
