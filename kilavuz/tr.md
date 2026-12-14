@@ -40,6 +40,22 @@ Görüntü ve ses, bilgisayarda kurulu **GStreamer** ile alınır. Program GStre
 - Kartı değiştirince çalışan kanallar yeni kartla yeniden başlar.
 - 1080p50 10 bit akış yaklaşık **2,2 Gbit/s**, 8 bit akış yaklaşık **1,7 Gbit/s**'dir: **1 GbE karta sığmaz**. 1 GbE ile test için 720p25 test profilini kullanın.
 
+## PTP durumu {#ptp}
+
+Ayar alanının altındaki **PTP** satırı, seçili ağ kartındaki PTP'yi (IEEE 1588, SMPTE ST 2059-2, AES67, Dante) sürekli gösterir. ST 2110 akışları PTP'ye bağlıdır: görüntü kırılıyor ya da ses tıklıyorsa ilk bakılacak yer burasıdır.
+
+- **Yeşil ●:** alan, profil, grandmaster kimliği ve üreticisi, priority ve class, Sync hızı ve istemci sayısı. Birden fazla alan varsa sonunda "+1 alan" yazar.
+- **Turuncu ⚠ / kırmızı ✖:** en önemli uyarı: master'dan duyuru gelmiyor, birden fazla grandmaster, holdover / serbest çalışma, seyrek Sync, port açılamadı…
+- Grandmaster değişince ya da yeni master görününce alt satırda **PTP:** ile başlayan bir bildirim çıkar.
+- Satıra ya da **Ayrıntı…** bağlantısına tıklayınca ayrıntı penceresi açılır: grandmaster özeti, bütün PTP cihazları (master ve istemciler, Sync / Announce hızı, yaklaşık fark, jitter) ve olay günlüğü.
+- **PTP** kutusunun işaretini kaldırırsanız PTP dinlenmez.
+
+Notlar:
+
+- Program **sadece dinler**, ağa PTP mesajı göndermez. Portları (UDP 319/320) **paylaşımlı** açar; Dante Controller, Dante Virtual Soundcard ve Technoscope PTP Monitor ile aynı anda çalışır. PTP Monitor'de de "Dante Controller … açık" kutusunu işaretleyin.
+- İlk açılışta Windows güvenlik duvarı bu program için izin isteyebilir: **Erişime izin ver** deyin ya da ayrıntı penceresindeki **Güvenlik duvarı izni** düğmesini kullanın.
+- Ayrıntılı analiz, uzun süreli kayıt ve PTP master simülatörü için **Technoscope PTP Monitor**'ü kullanın.
+
 ## SDP {#sdp}
 
 Kanaldaki **SDP ▾** menüsü:

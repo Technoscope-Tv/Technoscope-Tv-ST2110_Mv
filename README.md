@@ -22,6 +22,7 @@ Ağdaki SMPTE ST 2110-20 görüntü ve ST 2110-30 ses akışlarını SDP dosyas�
 - **Solo** (1–4 tuşları) ve kanal başına ses çıkışı (Dante Virtual Soundcard dahil); Solo değişince görüntü kesilmez
 - **Monitör çıkışı** (tam ekran, F11) ve **DeckLink** çıkışı; güvenli alan işareti
 - **Ağ kartı seçimi:** multicast katılımı seçili karttan yapılır
+- **PTP durumu:** grandmaster, profil, class, Sync hızı ve uyarılar tek satırda; ayrıntı penceresinde bütün PTP cihazları (sadece dinler, Dante ile birlikte çalışır)
 - **Test vericisi:** 720p25 (1 GbE'ye sığar), 1080p50, 2160p50 ve sesler; .bat + .sdp dışa aktarma
 - **GStreamer kontrolü** (bileşenler ✓ / ✗), güvenlik duvarı kuralı, profil kaydet / aç (.json)
 - **Kullanım kılavuzu** (**?** ya da **F1**, internetsiz) · [Türkçe](kilavuz/tr.md) · [English](kilavuz/en.md) · [Deutsch](kilavuz/de.md)
@@ -50,6 +51,7 @@ Opens SMPTE ST 2110-20 video and ST 2110-30 audio streams on the network from an
 - **Solo** (keys 1–4) and per-channel audio output (Dante Virtual Soundcard included); the picture keeps running when Solo changes
 - **Monitor output** (full screen, F11) and **DeckLink** output; safe area marker
 - **Network card selection:** multicast is joined on the chosen card
+- **PTP status:** grandmaster, profile, class, Sync rate and warnings in one line; all PTP devices in the detail window (listens only, works alongside Dante)
 - **Test transmitter:** 720p25 (fits 1 GbE), 1080p50, 2160p50 and audio; .bat + .sdp export
 - **GStreamer check** (elements ✓ / ✗), firewall rule, save / open profile (.json)
 - **User manual** (**?** or **F1**, offline) · [English](kilavuz/en.md)
@@ -73,6 +75,7 @@ Install **GStreamer** (MSVC 64-bit runtime, **Complete** setup) from [gstreamer.
 - **Solo** (Tasten 1–4) und Audioausgang pro Kanal (auch Dante Virtual Soundcard); das Bild läuft beim Solo-Wechsel weiter
 - **Monitorausgang** (Vollbild, F11) und **DeckLink**-Ausgang; Markierung für sicheren Bereich
 - **Netzwerkkarte wählbar:** Multicast-Join über die gewählte Karte
+- **PTP-Status:** Grandmaster, Profil, Class, Sync-Rate und Warnungen in einer Zeile; alle PTP-Geräte im Detailfenster (hört nur mit, läuft neben Dante)
 - **Testsender:** 720p25 (passt in 1 GbE), 1080p50, 2160p50 und Audio; Export als .bat + .sdp
 - **GStreamer-Prüfung** (Elemente ✓ / ✗), Firewall-Regel, Profil speichern / öffnen (.json)
 - **Handbuch** (**?** oder **F1**, offline) · [Deutsch](kilavuz/de.md)

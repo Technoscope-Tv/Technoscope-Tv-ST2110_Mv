@@ -40,6 +40,22 @@ Bild und Ton werden mit dem auf dem Computer installierten **GStreamer** empfang
 - Beim Kartenwechsel starten laufende Kanäle auf der neuen Karte neu.
 - Ein 1080p50-Stream mit 10 Bit hat etwa **2,2 Gbit/s**, mit 8 Bit etwa **1,7 Gbit/s**: **das passt nicht in eine 1-GbE-Karte**. Für Tests mit 1 GbE das Testprofil 720p25 verwenden.
 
+## PTP-Status {#ptp}
+
+Die Zeile **PTP** unter den Einstellungen zeigt laufend das PTP (IEEE 1588, SMPTE ST 2059-2, AES67, Dante) auf der gewählten Netzwerkkarte. ST-2110-Streams hängen an PTP: Bricht das Bild oder knackt der Ton, zuerst hier schauen.
+
+- **Grün ●:** Domain, Profil, Grandmaster-ID und Hersteller, Priority und Class, Sync-Rate und Anzahl Clients. Bei mehreren Domains steht „+1 Domain“ dahinter.
+- **Orange ⚠ / rot ✖:** die wichtigste Warnung: keine Announce vom Master, mehr als ein Grandmaster, Holdover / freilaufend, zu seltene Sync, Port nicht verfügbar…
+- Wechselt der Grandmaster oder erscheint ein neuer Master, erscheint unten eine Meldung mit **PTP:**.
+- Ein Klick auf die Zeile oder **Details…** öffnet das Detailfenster: Grandmaster-Übersicht, alle PTP-Geräte (Master und Clients, Sync- / Announce-Rate, ungefähre Abweichung, Jitter) und ein Ereignisprotokoll.
+- Ohne Haken bei **PTP** wird PTP nicht mitgehört.
+
+Hinweise:
+
+- Das Programm **hört nur mit** und sendet keine PTP-Nachrichten. Es öffnet die Ports (UDP 319/320) **geteilt** und läuft neben Dante Controller, Dante Virtual Soundcard und Technoscope PTP Monitor. Im PTP Monitor ebenfalls „Dante Controller … läuft“ ankreuzen.
+- Beim ersten Start kann die Windows-Firewall nach diesem Programm fragen: **Zugriff zulassen** wählen oder im Detailfenster **Firewall-Regel** verwenden.
+- Für Detailanalyse, Langzeitprotokoll und PTP-Master-Simulator **Technoscope PTP Monitor** verwenden.
+
 ## SDP {#sdp}
 
 Das Menü **SDP ▾** am Kanal:

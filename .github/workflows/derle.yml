@@ -27,7 +27,7 @@ jobs:
           $exe = "${ad}_$v.exe"
           & $csc /nologo /target:winexe /platform:anycpu /optimize+ /langversion:7.3 /codepage:65001 `
             /lib:$fw /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.Web.Extensions.dll `
-            /win32icon:app.ico /resource:logo_small.png,logo.png `
+            /win32icon:app.ico /resource:logo_small.png,logo.png /resource:oui.gz,oui.gz `
             /resource:kilavuz\tr.md,kilavuz-tr.md /resource:kilavuz\en.md,kilavuz-en.md /resource:kilavuz\de.md,kilavuz-de.md /out:$exe $kaynak
           if ($LASTEXITCODE -ne 0) { throw "Derleme başarısız" }
           "EXE=$exe" >> $env:GITHUB_ENV

@@ -3,6 +3,7 @@
 // SMPTE ST 2110-20/30 akışlarını izler: SDP / NMOS, 4 kanal önizleme, VU metre, ses çıkışı, harici monitör ve DeckLink (Windows, .NET Framework 4.x)
 // Görüntü ve ses, bilgisayarda kurulu GStreamer'ın gst-launch-1.0 aracıyla alınır.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -25,8 +26,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Kamil Özgen · Technoscope")]
 [assembly: AssemblyCopyright("© 2026 Kamil Özgen · Technoscope")]
 [assembly: AssemblyDescription("SMPTE ST 2110-20/30 görüntü ve ses izleme aracı")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace Technoscope
 {
@@ -894,6 +895,840 @@ namespace Technoscope
                 "pause"
             };
             return string.Join("\r\n", l) + "\r\n";
+        }
+    }
+
+    // ================= Hassas saat =================
+    static class Zaman
+    {
+        [DllImport("kernel32.dll")] static extern void GetSystemTimePreciseAsFileTime(out long ft);
+        [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+        [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
+        static int durum; // 0 bilinmiyor, 1 var, 2 yok
+        public static DateTime Simdi()
+        {
+            if (durum != 2)
+            {
+                try { long f; GetSystemTimePreciseAsFileTime(out f); durum = 1; return DateTime.FromFileTimeUtc(f); }
+                catch { durum = 2; }
+            }
+            return DateTime.UtcNow;
+        }
+        public static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        public static double Unix(DateTime t) { return (t - Epoch).Ticks / 1e7; }
+        public static void Hassas(bool ac) { try { if (ac) timeBeginPeriod(1); else timeEndPeriod(1); } catch { } }
+    }
+
+    // ================= PTP mesajı =================
+    class PtpMesaj
+    {
+        public int Surum;              // 1 (IEEE 1588-2002) veya 2 (IEEE 1588-2008)
+        public int Tur;                // v2 messageType; v1 control alanı v2 karşılığına çevrilir
+        public int Domain = -1;        // v2 domainNumber (v1: -1)
+        public string Altalan = "";    // v1 subdomain (ör. _DFLT)
+        public int SdoId;              // transportSpecific / majorSdoId
+        public bool IkiAdim;
+        public string ClockId = "";
+        public int Port;
+        public int Sira;
+        public int LogAralik;
+        public bool GmVar;
+        public string GmId = "";
+        public int Oncelik1 = -1, Oncelik2 = -1, Sinif = -1, Dogruluk = -1, Varyans = -1, Adim = -1, ZamanKaynagi = -1, UtcFark = int.MinValue;
+        public int V1Stratum = -1;
+        public string V1Kimlik = "";
+        public bool V1Tercih;
+        public long Saniye = -1;
+        public long Nano;
+        public string IstekKimlik = "";   // Delay_Req / Delay_Resp için
+        public int IstekPort;
+    }
+
+    static class Ptp
+    {
+        public const int Sync = 0, DelayReq = 1, PdelayReq = 2, PdelayResp = 3, FollowUp = 8, DelayResp = 9, PdelayRespFU = 10, Announce = 11, Signaling = 12, Management = 13;
+        public const int OlayPort = 319, GenelPort = 320;
+        public static readonly string[] Gruplar = { "224.0.1.129", "224.0.1.130", "224.0.1.131", "224.0.1.132", "224.0.0.107" };
+
+        static long U48(byte[] b, int i) { long v = 0; for (int k = 0; k < 6; k++) v = (v << 8) | b[i + k]; return v; }
+        static long U32(byte[] b, int i) { return ((long)b[i] << 24) | ((long)b[i + 1] << 16) | ((long)b[i + 2] << 8) | b[i + 3]; }
+        static int U16(byte[] b, int i) { return (b[i] << 8) | b[i + 1]; }
+
+        public static string Id(byte[] b, int i, int n)
+        {
+            var sb = new StringBuilder();
+            for (int k = 0; k < n; k++) { if (k > 0) sb.Append(':'); sb.Append(b[i + k].ToString("X2")); }
+            return sb.ToString();
+        }
+
+        public static string TurAdi(int t)
+        {
+            switch (t)
+            {
+                case Sync: return "Sync"; case DelayReq: return "Delay_Req"; case PdelayReq: return "Pdelay_Req"; case PdelayResp: return "Pdelay_Resp";
+                case FollowUp: return "Follow_Up"; case DelayResp: return "Delay_Resp"; case PdelayRespFU: return "Pdelay_Resp_FU"; case Announce: return "Announce";
+                case Signaling: return "Signaling"; case Management: return "Management"; default: return "0x" + t.ToString("X");
+            }
+        }
+
+        // Ham UDP yükünü çözer. PTP değilse null.
+        public static PtpMesaj Coz(byte[] b, int n)
+        {
+            if (b == null || n < 34) return null;
+            if ((b[1] & 0x0F) == 2)
+            {
+                var m = new PtpMesaj { Surum = 2, Tur = b[0] & 0x0F, SdoId = b[0] >> 4, Domain = b[4], IkiAdim = (b[6] & 0x02) != 0 };
+                m.ClockId = Id(b, 20, 8); m.Port = U16(b, 28); m.Sira = U16(b, 30); m.LogAralik = (sbyte)b[33];
+                if ((m.Tur == Sync || m.Tur == FollowUp || m.Tur == DelayResp) && n >= 44) { m.Saniye = U48(b, 34); m.Nano = U32(b, 40); }
+                if (m.Tur == DelayResp && n >= 54) { m.IstekKimlik = Id(b, 44, 8); m.IstekPort = U16(b, 52); }
+                if (m.Tur == Announce)
+                {
+                    if (n < 64) return null;
+                    m.UtcFark = (short)U16(b, 44); m.Oncelik1 = b[47]; m.Sinif = b[48]; m.Dogruluk = b[49]; m.Varyans = U16(b, 50);
+                    m.Oncelik2 = b[52]; m.GmId = Id(b, 53, 8); m.Adim = U16(b, 61); m.ZamanKaynagi = b[63]; m.GmVar = true;
+                }
+                return m;
+            }
+            if (b[0] == 0 && b[1] == 1 && n >= 40)
+            {
+                var m = new PtpMesaj { Surum = 1 };
+                m.Altalan = Encoding.ASCII.GetString(b, 4, 16).TrimEnd('\0', ' ');
+                int ctrl = b[32];
+                m.Tur = ctrl == 0 ? Sync : ctrl == 1 ? DelayReq : ctrl == 2 ? FollowUp : ctrl == 3 ? DelayResp : Management;
+                m.ClockId = Id(b, 22, 6); m.Port = U16(b, 28); m.Sira = U16(b, 30);
+                m.IkiAdim = true; // v1 her zaman iki adımlıdır (Follow_Up)
+                if ((ctrl == 0 || ctrl == 1) && n >= 84)
+                {
+                    m.Saniye = U32(b, 40); m.Nano = U32(b, 44);
+                    m.UtcFark = (short)U16(b, 50);
+                    m.GmId = Id(b, 54, 6);
+                    m.V1Stratum = b[67];
+                    m.V1Kimlik = Encoding.ASCII.GetString(b, 68, 4).TrimEnd('\0', ' ');
+                    m.V1Tercih = b[77] != 0;
+                    m.LogAralik = (sbyte)b[83];
+                    m.GmVar = ctrl == 0;
+                }
+                if (ctrl == 2 && n >= 52) { m.Saniye = U32(b, 44); m.Nano = U32(b, 48); }
+                return m;
+            }
+            return null;
+        }
+
+        // ---- Mesaj üretimi (master modu ve testler için) ----
+        static void Yaz16(byte[] b, int i, int v) { b[i] = (byte)(v >> 8); b[i + 1] = (byte)v; }
+        static void ZamanYaz(byte[] b, int i, long sn, long ns)
+        {
+            for (int k = 5; k >= 0; k--) { b[i + k] = (byte)sn; sn >>= 8; }
+            b[i + 6] = (byte)(ns >> 24); b[i + 7] = (byte)(ns >> 16); b[i + 8] = (byte)(ns >> 8); b[i + 9] = (byte)ns;
+        }
+
+        public static byte[] Baslik(int tur, int uzunluk, int domain, bool ikiAdim, byte[] clockId, int port, int sira, int log, int bayrak2)
+        {
+            var b = new byte[uzunluk];
+            b[0] = (byte)(tur & 0x0F); b[1] = 2; Yaz16(b, 2, uzunluk); b[4] = (byte)domain;
+            b[6] = (byte)(ikiAdim ? 0x02 : 0); b[7] = (byte)bayrak2;
+            Array.Copy(clockId, 0, b, 20, 8); Yaz16(b, 28, port); Yaz16(b, 30, sira);
+            b[32] = (byte)(tur == Sync ? 0 : tur == DelayReq ? 1 : tur == FollowUp ? 2 : tur == DelayResp ? 3 : 5);
+            b[33] = (byte)(sbyte)log;
+            return b;
+        }
+
+        public static byte[] AnnounceYap(int domain, byte[] clockId, int sira, int log, int p1, int sinif, int dogruluk, int varyans, int p2, int utcFark, int kaynak)
+        {
+            var b = Baslik(Announce, 64, domain, false, clockId, 1, sira, log, 0x0C); // ptpTimescale + currentUtcOffsetValid
+            Yaz16(b, 44, utcFark); b[47] = (byte)p1; b[48] = (byte)sinif; b[49] = (byte)dogruluk; Yaz16(b, 50, varyans);
+            b[52] = (byte)p2; Array.Copy(clockId, 0, b, 53, 8); Yaz16(b, 61, 0); b[63] = (byte)kaynak;
+            return b;
+        }
+
+        public static byte[] SyncYap(int domain, byte[] clockId, int sira, int log) { return Baslik(Sync, 44, domain, true, clockId, 1, sira, log, 0x08); }
+
+        public static byte[] FollowUpYap(int domain, byte[] clockId, int sira, int log, long sn, long ns)
+        {
+            var b = Baslik(FollowUp, 44, domain, false, clockId, 1, sira, log, 0x08);
+            ZamanYaz(b, 34, sn, ns); return b;
+        }
+
+        public static byte[] DelayRespYap(int domain, byte[] clockId, int sira, int log, long sn, long ns, byte[] istekId, int istekPort)
+        {
+            var b = Baslik(DelayResp, 54, domain, false, clockId, 1, sira, log, 0x08);
+            ZamanYaz(b, 34, sn, ns); Array.Copy(istekId, 0, b, 44, 8); Yaz16(b, 52, istekPort); return b;
+        }
+
+        public static byte[] IdBayt(string id)
+        {
+            var p = id.Split(':');
+            var b = new byte[p.Length];
+            for (int i = 0; i < p.Length; i++) b[i] = Convert.ToByte(p[i], 16);
+            return b;
+        }
+
+        // MAC → EUI-64 Clock ID (ortasına FF:FE)
+        public static byte[] ClockIdMac(byte[] mac)
+        {
+            if (mac == null || mac.Length < 6) mac = new byte[] { 0x02, 0x00, 0x00, 0x00, 0x00, 0x01 };
+            return new[] { mac[0], mac[1], mac[2], (byte)0xFF, (byte)0xFE, mac[3], mac[4], mac[5] };
+        }
+
+        // Clock ID içinden MAC (EUI-64 ise ortadaki FF:FE çıkarılır)
+        public static string Mac(string clockId)
+        {
+            var p = clockId.Split(':');
+            if (p.Length == 8 && p[3] == "FF" && p[4] == "FE") return string.Join(":", p[0], p[1], p[2], p[5], p[6], p[7]);
+            if (p.Length == 6) return clockId;
+            return string.Join(":", p.Take(Math.Min(6, p.Length)));
+        }
+
+        public static string DogrulukYazi(int a)
+        {
+            if (a < 0) return "—";
+            string[] t = { "25 ns", "100 ns", "250 ns", "1 µs", "2.5 µs", "10 µs", "25 µs", "100 µs", "250 µs", "1 ms", "2.5 ms", "10 ms", "25 ms", "100 ms", "250 ms", "1 s", "10 s", "> 10 s" };
+            if (a >= 0x20 && a <= 0x31) return t[a - 0x20];
+            if (a >= 0x17 && a < 0x20) { string[] y = { "1 ps", "2.5 ps", "10 ps", "25 ps", "100 ps", "250 ps", "1 ns", "2.5 ns", "10 ns" }; return y[a - 0x17]; }
+            if (a == 0xFE) return Dil.T("bilinmiyor", "unknown", "unbekannt");
+            return "0x" + a.ToString("X2");
+        }
+
+        public static string SinifYazi(int c)
+        {
+            if (c < 0) return "—";
+            switch (c)
+            {
+                case 6: return "6 · " + Dil.T("referansa kilitli", "locked to reference", "an Referenz gekoppelt");
+                case 7: return "7 · " + Dil.T("holdover", "holdover", "Holdover");
+                case 13: return "13 · " + Dil.T("uygulama referansı", "application reference", "Anwendungsreferenz");
+                case 14: return "14 · " + Dil.T("uygulama, holdover", "application, holdover", "Anwendung, Holdover");
+                case 52: case 58: case 187: case 193: return c + " · " + Dil.T("referans kaybı", "degraded", "degradiert");
+                case 248: return "248 · " + Dil.T("serbest (referanssız)", "free-running (default)", "freilaufend (Standard)");
+                case 255: return "255 · " + Dil.T("sadece slave", "slave-only", "nur Slave");
+                default: return c.ToString();
+            }
+        }
+
+        public static string KaynakYazi(int k)
+        {
+            switch (k)
+            {
+                case 0x10: return Dil.T("Atom saati", "Atomic clock", "Atomuhr");
+                case 0x20: return "GNSS / GPS";
+                case 0x30: return Dil.T("Radyo (DCF77 vb.)", "Terrestrial radio", "Funk (DCF77 usw.)");
+                case 0x39: return Dil.T("Seri zaman kodu", "Serial time code", "Serieller Zeitcode");
+                case 0x40: return "PTP";
+                case 0x50: return "NTP";
+                case 0x60: return Dil.T("Elle ayarlı", "Hand set", "Manuell");
+                case 0x90: return Dil.T("Diğer", "Other", "Andere");
+                case 0xA0: return Dil.T("Dahili osilatör", "Internal oscillator", "Interner Oszillator");
+                default: return k < 0 ? "—" : "0x" + k.ToString("X2");
+            }
+        }
+
+        // BMCA veri seti karşılaştırması (aynı domain): negatif = a daha iyi
+        public static int Karsilastir(PtpMesaj a, PtpMesaj b)
+        {
+            if (a.Surum == 1 || b.Surum == 1)
+            {
+                // v1: tercih edilen > düşük stratum > clock id
+                int t = (b.V1Tercih ? 1 : 0) - (a.V1Tercih ? 1 : 0); if (t != 0) return t;
+                t = a.V1Stratum.CompareTo(b.V1Stratum); if (t != 0) return t;
+                return string.CompareOrdinal(a.GmId, b.GmId);
+            }
+            int r = a.Oncelik1.CompareTo(b.Oncelik1); if (r != 0) return r;
+            r = a.Sinif.CompareTo(b.Sinif); if (r != 0) return r;
+            r = a.Dogruluk.CompareTo(b.Dogruluk); if (r != 0) return r;
+            r = a.Varyans.CompareTo(b.Varyans); if (r != 0) return r;
+            r = a.Oncelik2.CompareTo(b.Oncelik2); if (r != 0) return r;
+            r = string.CompareOrdinal(a.GmId, b.GmId); if (r != 0) return r;
+            return a.Adim.CompareTo(b.Adim);
+        }
+    }
+
+    // ================= Görülen PTP saati / cihazı =================
+    class PtpSaat
+    {
+        public string Anahtar, ClockId, Ip = "";
+        public int Surum, Port, Domain = -1, SdoId;
+        public string Altalan = "";
+        public bool BuPc;                       // master modundaki bu bilgisayar
+        public long AnnounceSay, SyncSay, FollowSay, DelayReqSay, DelayRespSay, PdelaySay, DigerSay;
+        public PtpMesaj SonAnnounce;
+        public DateTime IlkGorulme, SonGorulme, SonAnnounceZamani;
+        public int SyncLog = int.MinValue, AnnounceLog = int.MinValue;
+        public bool IkiAdim;
+        public double SyncHiz, DelayHiz, AnnounceHiz;
+        long oncSync, oncDelay, oncAnn;
+        public double? PtpFarkSn;               // PTP (UTC'ye çevrilmiş) − PC saati, yaklaşık
+        public DateTime? PtpZaman;
+        public double JitterMs = -1;            // Sync varış aralıklarının sapması (yaklaşık)
+        DateTime sonSyncVaris;
+        double jOrt, jKare; int jSay;
+
+        public string AlanKisa { get { return Surum == 1 ? "v1 · " + (Altalan == "" ? "?" : Altalan) : "v2 · d" + Domain; } }
+        public string Alan { get { return Surum == 1 ? "PTPv1 · " + (Altalan == "" ? "?" : Altalan) : "PTPv2 · domain " + Domain; } }
+        public bool Master { get { return AnnounceSay > 0 || (Surum == 1 && SonAnnounce != null) || BuPc; } }
+        public bool Istemci { get { return !Master && (DelayReqSay > 0 || PdelaySay > 0); } }
+
+        public void SyncVaris(DateTime t)
+        {
+            if (sonSyncVaris != default(DateTime))
+            {
+                double ms = (t - sonSyncVaris).Ticks / 1e4;
+                if (ms > 0 && ms < 5000)
+                {
+                    jSay++; double d = ms - jOrt; jOrt += d / jSay; jKare += d * (ms - jOrt);
+                    if (jSay >= 5) JitterMs = Math.Sqrt(jKare / (jSay - 1));
+                    if (jSay > 200) { jSay = 0; jOrt = 0; jKare = 0; }
+                }
+            }
+            sonSyncVaris = t;
+        }
+
+        public void Hizlar(double sn)
+        {
+            if (sn <= 0) return;
+            Func<double, double, double> yumusak = (eski, yeni) => eski <= 0 ? yeni : eski * 0.6 + yeni * 0.4;
+            SyncHiz = yumusak(SyncHiz, (SyncSay - oncSync) / sn); oncSync = SyncSay;
+            DelayHiz = yumusak(DelayHiz, (DelayReqSay + PdelaySay - oncDelay) / sn); oncDelay = DelayReqSay + PdelaySay;
+            AnnounceHiz = yumusak(AnnounceHiz, (AnnounceSay - oncAnn) / sn); oncAnn = AnnounceSay;
+        }
+
+        // Duyuru zaman aşımı: 3 duyuru aralığı (en az 3 s; v1 için en az 6 s)
+        public double ZamanAsimiSn
+        {
+            get
+            {
+                int log = Surum == 1 ? (SyncLog == int.MinValue ? 1 : SyncLog) : (AnnounceLog == int.MinValue ? 1 : AnnounceLog);
+                return Math.Max(Surum == 1 ? 6 : 3, 3 * Math.Pow(2, Math.Max(-7, Math.Min(6, log))));
+            }
+        }
+
+        public bool AktifMaster(DateTime simdi) { return SonAnnounce != null && (BuPc || (simdi - SonAnnounceZamani).TotalSeconds <= ZamanAsimiSn); }
+    }
+
+    // ================= Dinleyici =================
+    class Izleyici
+    {
+        public int OlayPortu = Ptp.OlayPort, GenelPortu = Ptp.GenelPort;
+        public IPAddress Kart;      // seçili kartın IPv4 adresi (null: varsayılan)
+        public bool Paylas;         // Dante Controller / DVS açıkken portu paylaş
+        public bool Coklu = true;   // multicast gruplarına katıl
+        public readonly object Kilit = new object();
+        public readonly Dictionary<string, PtpSaat> Saatler = new Dictionary<string, PtpSaat>();
+        public readonly ConcurrentQueue<string> Olaylar = new ConcurrentQueue<string>();
+        public long Toplam, PtpDisi;
+        public Action<PtpMesaj, IPEndPoint, DateTime> DelayReqGeldi;   // master modu bağlar
+        public Socket OlaySoketi { get { return s1; } }
+        public Socket GenelSoketi { get { return s2; } }
+        Socket s1, s2;
+        volatile bool calis;
+
+        public void Baslat()
+        {
+            calis = true;
+            try { s1 = Ac(OlayPortu); s2 = Ac(GenelPortu); }
+            catch { Durdur(); throw; }
+            foreach (var s in new[] { s1, s2 })
+            {
+                var sk = s;
+                new Thread(() => Dinle(sk)) { IsBackground = true, Name = "PTP dinle" }.Start();
+            }
+        }
+
+        public void Durdur()
+        {
+            calis = false;
+            foreach (var s in new[] { s1, s2 }) if (s != null) try { s.Close(); } catch { }
+            s1 = s2 = null;
+        }
+
+        Socket Ac(int port)
+        {
+            var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            try
+            {
+                if (Paylas)
+                {
+                    s.ExclusiveAddressUse = false;
+                    s.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                }
+                else
+                {
+                    try { s.ExclusiveAddressUse = true; } catch { }
+                }
+                s.Bind(new IPEndPoint(IPAddress.Any, port));
+                if (Coklu)
+                {
+                    foreach (var g in Ptp.Gruplar)
+                    {
+                        try
+                        {
+                            var mo = Kart != null ? new MulticastOption(IPAddress.Parse(g), Kart) : new MulticastOption(IPAddress.Parse(g));
+                            s.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership, mo);
+                        }
+                        catch { }
+                    }
+                    try
+                    {
+                        if (Kart != null) s.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, Kart.GetAddressBytes());
+                        s.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 1);
+                        s.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, false);
+                    }
+                    catch { }
+                }
+                return s;
+            }
+            catch { s.Close(); throw; }
+        }
+
+        void Dinle(Socket s)
+        {
+            var buf = new byte[2048];
+            while (calis)
+            {
+                EndPoint ep = new IPEndPoint(IPAddress.Any, 0);
+                int n;
+                try { n = s.ReceiveFrom(buf, ref ep); }
+                catch (ObjectDisposedException) { break; }
+                catch (SocketException) { if (!calis) break; continue; }
+                catch { if (!calis) break; continue; }
+                var t = Zaman.Simdi();
+                try { Isle(buf, n, (IPEndPoint)ep, t); } catch { }
+            }
+        }
+
+        void Olay(string s) { Olaylar.Enqueue(s); }
+
+        public void Isle(byte[] b, int n, IPEndPoint kaynak, DateTime t)
+        {
+            var m = Ptp.Coz(b, n);
+            Action<PtpMesaj, IPEndPoint, DateTime> dr = null;
+            lock (Kilit)
+            {
+                Toplam++;
+                if (m == null) { PtpDisi++; return; }
+                string key = m.Surum + "|" + m.ClockId + "|" + m.Port + "|" + (m.Surum == 2 ? m.Domain.ToString() : m.Altalan);
+                PtpSaat s;
+                if (!Saatler.TryGetValue(key, out s))
+                {
+                    s = new PtpSaat { Anahtar = key, ClockId = m.ClockId, Port = m.Port, Surum = m.Surum, Domain = m.Domain, Altalan = m.Altalan, IlkGorulme = t };
+                    Saatler[key] = s;
+                }
+                s.Ip = kaynak.Address.ToString(); s.SonGorulme = t; s.SdoId = m.SdoId;
+                switch (m.Tur)
+                {
+                    case Ptp.Announce:
+                        s.AnnounceSay++;
+                        if (s.SonAnnounce == null)
+                            Olay(Dil.T("Yeni master: ", "New master: ", "Neuer Master: ") + s.ClockId + " (" + s.Ip + ") · " + s.Alan + " · GM " + m.GmId + " · P1 " + m.Oncelik1 + " · class " + m.Sinif);
+                        else if (s.SonAnnounce.GmId != m.GmId)
+                            Olay(Dil.T("Grandmaster değişti: ", "Grandmaster changed: ", "Grandmaster gewechselt: ") + s.SonAnnounce.GmId + " → " + m.GmId + " · " + s.Alan);
+                        else if (s.SonAnnounce.Sinif != m.Sinif)
+                            Olay("Clock class " + s.SonAnnounce.Sinif + " → " + m.Sinif + " · " + m.GmId);
+                        else if ((t - s.SonAnnounceZamani).TotalSeconds > s.ZamanAsimiSn)
+                            Olay(Dil.T("Master yeniden duyuru yapıyor: ", "Master announcing again: ", "Master meldet sich wieder: ") + s.ClockId + " · " + s.Alan);
+                        s.SonAnnounce = m; s.SonAnnounceZamani = t; s.AnnounceLog = m.LogAralik;
+                        break;
+                    case Ptp.Sync:
+                        s.SyncSay++; s.SyncVaris(t);
+                        if (m.Surum == 2) { s.SyncLog = m.LogAralik; s.IkiAdim = m.IkiAdim; }
+                        if (m.Surum == 1 && m.GmVar)
+                        {
+                            s.SyncLog = m.LogAralik; s.IkiAdim = true;
+                            if (s.SonAnnounce == null)
+                                Olay(Dil.T("Yeni master: ", "New master: ", "Neuer Master: ") + s.ClockId + " (" + s.Ip + ") · " + s.Alan + " · GM " + m.GmId + " · stratum " + m.V1Stratum);
+                            else if (s.SonAnnounce.GmId != m.GmId)
+                                Olay(Dil.T("Grandmaster değişti: ", "Grandmaster changed: ", "Grandmaster gewechselt: ") + s.SonAnnounce.GmId + " → " + m.GmId + " · " + s.Alan);
+                            s.SonAnnounce = m; s.SonAnnounceZamani = t;
+                        }
+                        if (m.Surum == 2 && !m.IkiAdim && m.Saniye >= 0) ZamanHesapla(s, m, t);
+                        break;
+                    case Ptp.FollowUp:
+                        s.FollowSay++;
+                        if (m.Saniye >= 0) ZamanHesapla(s, m, t);
+                        break;
+                    case Ptp.DelayReq:
+                        s.DelayReqSay++;
+                        dr = DelayReqGeldi;
+                        break;
+                    case Ptp.DelayResp: s.DelayRespSay++; break;
+                    case Ptp.PdelayReq: case Ptp.PdelayResp: case Ptp.PdelayRespFU: s.PdelaySay++; break;
+                    default: s.DigerSay++; break;
+                }
+            }
+            if (dr != null) dr(m, kaynak, t);
+        }
+
+        static void ZamanHesapla(PtpSaat s, PtpMesaj m, DateTime t)
+        {
+            double utcFark = 0;
+            if (s.Surum == 2) utcFark = (s.SonAnnounce != null && s.SonAnnounce.UtcFark != int.MinValue) ? s.SonAnnounce.UtcFark : 37;
+            double ptpUtc = m.Saniye + m.Nano / 1e9 - utcFark;
+            s.PtpFarkSn = ptpUtc - Zaman.Unix(t);
+            try { s.PtpZaman = Zaman.Epoch.AddSeconds(Math.Max(0, Math.Min(ptpUtc, 253402300799))); } catch { s.PtpZaman = null; }
+        }
+
+        public void Hizlar(double sn) { lock (Kilit) foreach (var s in Saatler.Values) s.Hizlar(sn); }
+
+        public void Temizle() { lock (Kilit) { Saatler.Clear(); Toplam = 0; PtpDisi = 0; } }
+
+        public List<PtpSaat> Kopya() { lock (Kilit) return Saatler.Values.ToList(); }
+    }
+
+    // ================= Değerlendirme ve uyarılar =================
+    class Uyari { public int Seviye; public string Metin; }   // 0 bilgi, 1 dikkat, 2 sorun
+
+    class AlanOzet
+    {
+        public string Alan;
+        public PtpSaat EnIyi;
+        public List<PtpSaat> Masterlar = new List<PtpSaat>();
+        public int Istemci;
+        public string Profil = "";
+    }
+
+    static class Degerlendirme
+    {
+        public static string Profil(PtpSaat s)
+        {
+            if (s == null) return "";
+            if (s.Surum == 1) return Dil.T("PTPv1 (Dante varsayılanı)", "PTPv1 (Dante default)", "PTPv1 (Dante-Standard)");
+            if (s.SdoId == 1) return "IEEE 802.1AS (gPTP)";
+            if (s.Domain == 127 && s.AnnounceLog == -2) return "SMPTE ST 2059-2";
+            if (s.Domain == 127) return "SMPTE ST 2059-2 (domain 127)";
+            if (s.Domain == 0 && s.SyncLog != int.MinValue && s.SyncLog <= -3) return "AES67 / Dante PTPv2";
+            if (s.Domain == 0) return Dil.T("IEEE 1588 varsayılan / AES67", "IEEE 1588 default / AES67", "IEEE 1588 Standard / AES67");
+            return "IEEE 1588 (domain " + s.Domain + ")";
+        }
+
+        public static List<AlanOzet> Ozetler(List<PtpSaat> liste, DateTime simdi)
+        {
+            var r = new List<AlanOzet>();
+            foreach (var g in liste.GroupBy(x => x.Alan).OrderBy(x => x.Key))
+            {
+                var o = new AlanOzet { Alan = g.Key };
+                o.Masterlar = g.Where(x => x.AktifMaster(simdi)).ToList();
+                o.Istemci = g.Count(x => x.Istemci && (simdi - x.SonGorulme).TotalSeconds < 30);
+                if (o.Masterlar.Count > 0)
+                {
+                    var sirali = o.Masterlar.ToList();
+                    sirali.Sort((a, b) => Ptp.Karsilastir(a.SonAnnounce, b.SonAnnounce));
+                    o.EnIyi = sirali[0];
+                }
+                else o.EnIyi = g.Where(x => x.SonAnnounce != null).OrderByDescending(x => x.SonAnnounceZamani).FirstOrDefault();
+                o.Profil = Profil(o.EnIyi ?? g.First());
+                if (o.EnIyi != null || o.Istemci > 0) r.Add(o);
+            }
+            return r;
+        }
+
+        public static List<Uyari> Uyarilar(List<PtpSaat> liste, DateTime simdi, long toplam, double dinlemeSn)
+        {
+            var u = new List<Uyari>();
+            Action<int, string> ekle = (sv, m) => u.Add(new Uyari { Seviye = sv, Metin = m });
+            if (dinlemeSn >= 8 && toplam == 0)
+                ekle(2, Dil.T("Hiç PTP mesajı gelmedi. Doğru ağ kartı mı seçili? Switch'te IGMP snooping varsa querier açık mı, VLAN doğru mu, güvenlik duvarı izin veriyor mu?",
+                              "No PTP messages received. Is the right network card selected? If the switch uses IGMP snooping, is a querier active? Is the VLAN right, does the firewall allow it?",
+                              "Keine PTP-Nachrichten empfangen. Richtige Netzwerkkarte gewählt? Bei IGMP-Snooping: ist ein Querier aktiv? Stimmt das VLAN, lässt die Firewall es zu?"));
+            var ozet = Ozetler(liste, simdi);
+            foreach (var o in ozet)
+            {
+                var gm = o.Masterlar.Select(x => x.SonAnnounce.GmId).Distinct().ToList();
+                if (o.Masterlar.Count == 0 && o.EnIyi != null)
+                    ekle(2, o.Alan + ": " + Dil.T("master'dan duyuru gelmiyor (son: ", "no announce from the master (last: ", "keine Announce-Nachrichten vom Master (zuletzt: ") + o.EnIyi.SonAnnounceZamani.ToLocalTime().ToString("HH:mm:ss") + ").");
+                if (gm.Count > 1)
+                    ekle(2, o.Alan + ": " + Dil.T("birden fazla grandmaster duyuru yapıyor: ", "more than one grandmaster is announcing: ", "mehr als ein Grandmaster meldet sich: ") + string.Join(", ", gm) +
+                        Dil.T(". BMCA'ya göre kazanması gereken: ", ". According to BMCA the winner should be: ", ". Laut BMCA sollte gewinnen: ") + o.EnIyi.SonAnnounce.GmId +
+                        Dil.T(". Diğeri neden pasife geçmiyor? Domain/profil ayarlarını kontrol edin.", ". Why doesn't the other go passive? Check domain/profile settings.", ". Warum wird der andere nicht passiv? Domain-/Profileinstellungen prüfen."));
+                if (o.Masterlar.Count == 0 || o.EnIyi == null || o.EnIyi.SonAnnounce == null) continue;
+                var a = o.EnIyi.SonAnnounce;
+                if (o.EnIyi.BuPc)
+                    ekle(1, o.Alan + ": " + Dil.T("Bu bilgisayar şu an grandmaster (simülatör). Canlı yayında kullanmayın.", "This computer is currently the grandmaster (simulator). Do not use in live production.", "Dieser Computer ist gerade Grandmaster (Simulator). Nicht im Live-Betrieb verwenden."));
+                if (a.Surum == 2)
+                {
+                    if (a.Sinif == 248)
+                        ekle(1, o.Alan + ": " + Dil.T("grandmaster serbest çalışıyor (class 248, referans yok). Senkron olur ama gerçek zamana bağlı değildir.", "grandmaster is free-running (class 248, no reference). Devices sync, but not to real time.", "Grandmaster läuft frei (Class 248, keine Referenz). Synchron, aber nicht an Echtzeit gebunden."));
+                    else if (a.Sinif == 7 || a.Sinif == 14)
+                        ekle(1, o.Alan + ": " + Dil.T("grandmaster holdover'da (referansını kaybetmiş).", "grandmaster is in holdover (lost its reference).", "Grandmaster im Holdover (Referenz verloren)."));
+                    else if (a.Sinif == 52 || a.Sinif == 58 || a.Sinif == 187 || a.Sinif == 193)
+                        ekle(1, o.Alan + ": " + Dil.T("grandmaster referans kaybı bildiriyor (class ", "grandmaster reports a degraded reference (class ", "Grandmaster meldet degradierte Referenz (Class ") + a.Sinif + ").");
+                }
+                var gmS = o.EnIyi;
+                if (gmS.SyncLog != int.MinValue && gmS.SyncHiz > 0 && !gmS.BuPc)
+                {
+                    double beklenen = Math.Pow(2, -gmS.SyncLog);
+                    if (gmS.SyncHiz < beklenen * 0.5 && (simdi - gmS.IlkGorulme).TotalSeconds > 6)
+                        ekle(1, o.Alan + ": " + Dil.T("Sync mesajları beklenenden seyrek (", "Sync messages are sparser than expected (", "Sync-Nachrichten seltener als erwartet (") +
+                            gmS.SyncHiz.ToString("0.#") + "/s, " + Dil.T("beklenen ", "expected ", "erwartet ") + beklenen.ToString("0.#") + "/s). " +
+                            Dil.T("Paket kaybı veya IGMP sorunu olabilir.", "Possible packet loss or IGMP issue.", "Möglicher Paketverlust oder IGMP-Problem."));
+                }
+                if (gmS.PtpZaman.HasValue && gmS.PtpZaman.Value.Year < 2000)
+                    ekle(0, o.Alan + ": " + Dil.T("PTP zamanı 1970'ten sayıyor; grandmaster gerçek saate ayarlı değil. Senkron için sorun değil, zaman damgaları için GM'i GPS/NTP'ye bağlayın.",
+                                                  "PTP time counts from 1970; the grandmaster is not set to real time. Fine for sync, but connect the GM to GPS/NTP for timestamps.",
+                                                  "PTP-Zeit zählt ab 1970; der Grandmaster ist nicht auf Echtzeit gestellt. Für Sync ok, für Zeitstempel GM an GPS/NTP anbinden."));
+                else if (gmS.PtpFarkSn.HasValue && Math.Abs(gmS.PtpFarkSn.Value) > 1 && !gmS.BuPc)
+                    ekle(0, o.Alan + ": " + Dil.T("PTP saati ile bu bilgisayarın saati arasında ", "PTP time and this computer's clock differ by ", "PTP-Zeit und Uhr dieses Computers weichen um ") +
+                        FarkYazi(gmS.PtpFarkSn.Value) + Dil.T(" fark var; hangisinin yanlış olduğunu kontrol edin.", "; check which one is wrong.", " ab; prüfen, welche falsch ist."));
+            }
+            var domainler = liste.Where(x => x.Surum == 2 && x.Master).Select(x => x.Domain).Distinct().OrderBy(x => x).ToList();
+            if (domainler.Count > 1)
+                ekle(0, Dil.T("Ağda birden fazla PTPv2 domain'i var: ", "More than one PTPv2 domain on the network: ", "Mehrere PTPv2-Domains im Netz: ") + string.Join(", ", domainler) +
+                    Dil.T(". Cihazların domain ayarlarını kontrol edin.", ". Check the domain settings of the devices.", ". Domain-Einstellungen der Geräte prüfen."));
+            if (liste.Any(x => x.Surum == 1) && liste.Any(x => x.Surum == 2))
+                ekle(0, Dil.T("Hem PTPv1 hem PTPv2 var. Dante cihazlarında AES67 modu açıksa bu normaldir.", "Both PTPv1 and PTPv2 present. Normal if AES67 mode is enabled on Dante devices.", "PTPv1 und PTPv2 vorhanden. Normal, wenn bei Dante-Geräten der AES67-Modus aktiv ist."));
+            return u.OrderByDescending(x => x.Seviye).ToList();
+        }
+
+        public static string FarkYazi(double sn)
+        {
+            double a = Math.Abs(sn); string isaret = sn < 0 ? "−" : "+";
+            if (a >= 86400) return isaret + (a / 86400).ToString("0.#") + Dil.T(" gün", " days", " Tage");
+            if (a >= 60) return isaret + (a / 60).ToString("0.#") + Dil.T(" dk", " min", " min");
+            if (a >= 1) return isaret + a.ToString("0.000") + " s";
+            return isaret + (a * 1000).ToString("0.0") + " ms";
+        }
+    }
+
+    // ================= Port sahibi (netstat) =================
+    static class PortBilgi
+    {
+        // "UDP    0.0.0.0:319    *:*    4321" satırlarından PID'leri çıkarır
+        public static List<int> PidBul(string netstat, int port)
+        {
+            var r = new List<int>();
+            foreach (var ham in (netstat ?? "").Replace("\r", "").Split('\n'))
+            {
+                var p = ham.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length < 4 || !p[0].Equals("UDP", StringComparison.OrdinalIgnoreCase)) continue;
+                int i = p[1].LastIndexOf(':');
+                int pt, pid;
+                if (i > 0 && int.TryParse(p[1].Substring(i + 1), out pt) && pt == port && int.TryParse(p[p.Length - 1], out pid) && !r.Contains(pid)) r.Add(pid);
+            }
+            return r;
+        }
+
+        public static string Sahipler(int port)
+        {
+            try
+            {
+                var sb = new StringBuilder();
+                Ag.Calistir("netstat", "-ano -p UDP", sb);
+                var adlar = new List<string>();
+                foreach (var pid in PidBul(sb.ToString(), port))
+                {
+                    if (pid == Process.GetCurrentProcess().Id) continue;
+                    try { adlar.Add(Process.GetProcessById(pid).ProcessName + " (PID " + pid + ")"); } catch { adlar.Add("PID " + pid); }
+                }
+                return string.Join(", ", adlar);
+            }
+            catch { return ""; }
+        }
+    }
+
+    static class CihazBilgi
+    {
+        static Dictionary<string, string> oui;
+        static readonly object kilit = new object();
+
+        public static string Uretici(string mac)
+        {
+            if (string.IsNullOrEmpty(mac) || mac.Length < 8) return "";
+            lock (kilit)
+            {
+                if (oui == null)
+                {
+                    oui = new Dictionary<string, string>();
+                    try
+                    {
+                        using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("oui.gz"))
+                        using (var g = new GZipStream(s, CompressionMode.Decompress))
+                        using (var r = new StreamReader(g, Encoding.UTF8))
+                        {
+                            string l;
+                            while ((l = r.ReadLine()) != null)
+                            {
+                                int i = l.IndexOf('\t');
+                                if (i == 6) oui[l.Substring(0, 6)] = l.Substring(7);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            string k = mac.Replace(":", "").Replace("-", "").ToUpperInvariant();
+            if (k.Length < 6) return "";
+            string v;
+            return oui.TryGetValue(k.Substring(0, 6), out v) ? v : "";
+        }
+    }
+
+    static class Ag
+    {
+        public static int Calistir(string exe, string args, StringBuilder sb)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(exe, args)
+                {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                using (var p = Process.Start(psi))
+                {
+                    string o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+                    p.WaitForExit(30000);
+                    if (sb != null) sb.AppendLine(o.Trim());
+                    return p.ExitCode;
+                }
+            }
+            catch (Exception ex) { if (sb != null) sb.AppendLine(ex.Message); return -1; }
+        }
+    }
+
+
+
+    // ================= PTP durum şeridi: yazı ve ayrıntı penceresi =================
+    static class PtpSerit
+    {
+        static string Hiz(double h) { return h <= 0 ? "—" : h < 10 ? h.ToString("0.0") : h.ToString("0"); }
+
+        // Bir alanın tek satırlık özeti
+        public static string AlanYazi(AlanOzet o, bool kisa)
+        {
+            var e = o.EnIyi;
+            if (e == null || e.SonAnnounce == null) return o.Alan + " · " + o.Istemci + Dil.T(" istemci, master yok", " clients, no master", " Clients, kein Master");
+            var a = e.SonAnnounce;
+            string uretici = CihazBilgi.Uretici(Ptp.Mac(a.GmId));
+            var l = new List<string> { kisa ? e.AlanKisa : o.Alan, o.Profil, "GM " + a.GmId + (uretici != "" ? " (" + (kisa && uretici.Length > 22 ? uretici.Substring(0, 22).TrimEnd() + "…" : uretici) + ")" : "") };
+            if (a.Surum == 2) l.Add("P1 " + a.Oncelik1 + " · class " + a.Sinif);
+            else l.Add("stratum " + a.V1Stratum);
+            l.Add("Sync " + Hiz(e.SyncHiz) + "/s");
+            l.Add(o.Istemci + Dil.T(" istemci", " clients", " Clients"));
+            return string.Join("  ·  ", l);
+        }
+
+        // Şeridin yazısı; seviye: -1 veri yok, 0 iyi, 1 dikkat, 2 sorun
+        public static string Yazi(List<AlanOzet> ozet, List<Uyari> uyarilar, out int seviye)
+        {
+            seviye = -1;
+            var u = uyarilar.Where(x => x.Seviye > 0).ToList();
+            var asil = ozet.Where(x => x.Masterlar.Count > 0).Concat(ozet.Where(x => x.Masterlar.Count == 0)).FirstOrDefault();
+            string s = "";
+            if (asil != null)
+            {
+                seviye = 0;
+                s = "● " + AlanYazi(asil, true);
+                if (ozet.Count > 1) s += "  ·  +" + (ozet.Count - 1) + Dil.T(" alan", " domain", " Domain") + (ozet.Count > 2 && Dil.K == 1 ? "s" : "");
+            }
+            if (u.Count > 0)
+            {
+                int sv = u.Max(x => x.Seviye);
+                seviye = sv;
+                var en = u.First(x => x.Seviye == sv);
+                s = (seviye == 2 ? "✖ " : "⚠ ") + en.Metin + (s != "" ? "     " + s : "");
+            }
+            return s;
+        }
+    }
+
+    class PtpForm : KucukForm
+    {
+        readonly AnaForm ana;
+        readonly Label lblOzet, lblUyari;
+        readonly ListView lv;
+        readonly TextBox txtOlay;
+        readonly System.Windows.Forms.Timer z;
+        int olaySayisi;
+        const string KuralAdi = "Technoscope ST 2110 Monitor (PTP)";
+
+        public PtpForm(AnaForm a) : base("PTP", new Size(940, 600))
+        {
+            ana = a;
+            FormBorderStyle = FormBorderStyle.Sizable; MinimizeBox = true; ShowInTaskbar = true;
+            MinimumSize = new Size(760, 480);
+            lblOzet = new Label { Location = new Point(12, 10), Size = new Size(916, 76), BorderStyle = BorderStyle.FixedSingle, Padding = new Padding(6, 3, 6, 3), Font = new Font("Segoe UI", 9f), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            lblUyari = new Label { Location = new Point(12, 90), Size = new Size(916, 48), Font = new Font("Segoe UI", 9f), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            lv = new ListView { View = View.Details, FullRowSelect = true, Location = new Point(12, 142), Size = new Size(916, 250), HideSelection = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            foreach (var k in new[] { new { A = Dil.T("Rol", "Role", "Rolle"), G = 64 }, new { A = Dil.T("Alan", "Domain", "Domain"), G = 80 }, new { A = "IP", G = 104 }, new { A = "Clock ID", G = 156 },
+                                      new { A = Dil.T("Üretici", "Manufacturer", "Hersteller"), G = 130 }, new { A = "P1/P2", G = 64 }, new { A = "Class", G = 48 }, new { A = "Sync/s", G = 56 }, new { A = "Ann./s", G = 54 },
+                                      new { A = Dil.T("Yakl. fark", "≈ Offset", "Ca. Abw."), G = 78 }, new { A = "Jitter", G = 66 } })
+                lv.Columns.Add(k.A, k.G);
+            txtOlay = new TextBox { Location = new Point(12, 400), Size = new Size(916, 140), Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 9f), Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            var not = new Label
+            {
+                Location = new Point(12, 552), Size = new Size(440, 36), ForeColor = Color.FromArgb(60, 70, 85), Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+                Text = Dil.T("Sadece dinler. Ayrıntılı analiz, uzun kayıt ve master simülatörü için Technoscope PTP Monitor.", "Listens only. For detailed analysis, long-term logging and a master simulator use Technoscope PTP Monitor.", "Hört nur mit. Für Detailanalyse, Langzeitprotokoll und Master-Simulator: Technoscope PTP Monitor.")
+            };
+            var btnDuvar = new Button { Text = Dil.T("Güvenlik duvarı izni", "Firewall rule", "Firewall-Regel"), Location = new Point(468, 554), Size = new Size(170, 32), FlatStyle = FlatStyle.System, Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            var btnTemizle = new Button { Text = Dil.T("Listeyi temizle", "Clear list", "Liste leeren"), Location = new Point(646, 554), Size = new Size(140, 32), FlatStyle = FlatStyle.System, Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            var btnKapat = new Button { Text = Dil.T("Kapat", "Close", "Schließen"), Location = new Point(794, 554), Size = new Size(134, 32), FlatStyle = FlatStyle.System, Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            Controls.AddRange(new Control[] { lblOzet, lblUyari, lv, txtOlay, not, btnDuvar, btnTemizle, btnKapat });
+            btnKapat.Click += (o, e) => Close();
+            btnTemizle.Click += (o, e) => { ana.PtpTemizle(); lv.Items.Clear(); Yenile(); };
+            btnDuvar.Click += (o, e) => DuvarKurali();
+            ana.Ipucu.SetToolTip(btnDuvar, Dil.T("Bu programa UDP 319/320 için gelen trafik izni (yönetici izni ister)", "Allow inbound UDP 319/320 for this program (asks for administrator rights)", "Eingehendes UDP 319/320 für dieses Programm erlauben (fragt nach Administratorrechten)"));
+            z = new System.Windows.Forms.Timer { Interval = 1000 };
+            z.Tick += (o, e) => Yenile();
+            Shown += (o, e) => { Yenile(); z.Start(); };
+            FormClosed += (o, e) => z.Dispose();
+        }
+
+        void Yenile()
+        {
+            var iz = ana.PtpIzleyici;
+            var simdi = Zaman.Simdi();
+            var liste = iz != null ? iz.Kopya() : new List<PtpSaat>();
+            var ozet = Degerlendirme.Ozetler(liste, simdi);
+            var uyari = iz != null ? Degerlendirme.Uyarilar(liste, simdi, iz.Toplam, ana.PtpSure) : new List<Uyari>();
+            if (iz == null) { lblOzet.Text = ana.PtpDurumYazi; lblOzet.ForeColor = Tema.Ikincil; }
+            else if (ozet.Count == 0) { lblOzet.Text = Dil.T("PTP dinleniyor; henüz grandmaster görünmedi. ", "Listening for PTP; no grandmaster seen yet. ", "PTP wird mitgehört; noch kein Grandmaster. ") + iz.Toplam + Dil.T(" mesaj", " messages", " Nachrichten"); lblOzet.ForeColor = Tema.Ikincil; }
+            else
+            {
+                lblOzet.Text = string.Join("\n", ozet.Take(3).Select(o => PtpSerit.AlanYazi(o, false) + (o.EnIyi != null && o.EnIyi.SonAnnounce != null && o.EnIyi.SonAnnounce.Surum == 2 ? "  ·  " + Dil.T("Doğruluk ", "Accuracy ", "Genauigkeit ") + Ptp.DogrulukYazi(o.EnIyi.SonAnnounce.Dogruluk) + "  ·  " + Ptp.KaynakYazi(o.EnIyi.SonAnnounce.ZamanKaynagi) : "") + "  ·  " + o.EnIyi.Ip));
+                lblOzet.ForeColor = Tema.Metin;
+            }
+            var u = uyari.Take(2).ToList();
+            lblUyari.Text = u.Count == 0 ? (ozet.Any(x => x.Masterlar.Count > 0) ? Dil.T("✓ Sorun görünmüyor.", "✓ No problems detected.", "✓ Keine Probleme erkannt.") : "") : string.Join("\n", u.Select(x => (x.Seviye == 2 ? "✖ " : x.Seviye == 1 ? "⚠ " : "ℹ ") + x.Metin));
+            lblUyari.ForeColor = u.Count == 0 ? Tema.Yesil : u[0].Seviye == 2 ? Tema.Kirmizi : u[0].Seviye == 1 ? Tema.Turuncu : Tema.Metin;
+
+            var enIyi = new HashSet<string>(ozet.Where(x => x.EnIyi != null && x.Masterlar.Count > 0).Select(x => x.EnIyi.Anahtar));
+            var sirali = liste.OrderBy(x => x.Master ? 0 : x.Istemci ? 1 : 2).ThenBy(x => x.Alan).ThenBy(x => x.Ip).ToList();
+            lv.BeginUpdate();
+            while (lv.Items.Count > sirali.Count) lv.Items.RemoveAt(lv.Items.Count - 1);
+            for (int i = 0; i < sirali.Count; i++)
+            {
+                var s = sirali[i]; var a = s.SonAnnounce;
+                bool aktif = s.AktifMaster(simdi);
+                var satir = new[]
+                {
+                    s.Master ? (aktif ? "Master" : "Master ✖") : s.Istemci ? Dil.T("İstemci", "Client", "Client") : "?", s.AlanKisa, s.Ip, s.ClockId, CihazBilgi.Uretici(Ptp.Mac(s.ClockId)),
+                    a != null && a.Surum == 2 ? a.Oncelik1 + "/" + a.Oncelik2 : a != null ? "st " + a.V1Stratum : "", a != null && a.Surum == 2 ? a.Sinif.ToString() : "",
+                    s.Master ? (s.SyncHiz > 0 ? s.SyncHiz.ToString("0.0") : "—") : (s.DelayHiz > 0 ? s.DelayHiz.ToString("0.0") : "—"),
+                    s.Master && s.Surum == 2 && s.AnnounceHiz > 0 ? s.AnnounceHiz.ToString("0.0") : "",
+                    s.Master && s.PtpFarkSn.HasValue ? (s.PtpZaman.HasValue && s.PtpZaman.Value.Year < 2000 ? "1970" : Degerlendirme.FarkYazi(s.PtpFarkSn.Value)) : "",
+                    s.Master && s.JitterMs >= 0 ? s.JitterMs.ToString("0.00") + " ms" : ""
+                };
+                ListViewItem it;
+                if (i < lv.Items.Count) { it = lv.Items[i]; for (int c = 0; c < satir.Length; c++) if (it.SubItems[c].Text != satir[c]) it.SubItems[c].Text = satir[c]; }
+                else { it = new ListViewItem(satir); lv.Items.Add(it); }
+                var arka = s.Master && !aktif ? Tema.SatirDolu : enIyi.Contains(s.Anahtar) ? Tema.SatirBos : Tema.Giris;
+                if (it.BackColor != arka) it.BackColor = arka;
+                if (it.ForeColor != Tema.Metin) it.ForeColor = Tema.Metin;
+            }
+            lv.EndUpdate();
+            var ol = ana.PtpOlaylari;
+            if (ol.Count != olaySayisi) { olaySayisi = ol.Count; txtOlay.Text = string.Join("\r\n", ol); txtOlay.SelectionStart = txtOlay.TextLength; txtOlay.ScrollToCaret(); }
+        }
+
+        void DuvarKurali()
+        {
+            string exe = Application.ExecutablePath;
+            string arg = "/c netsh advfirewall firewall delete rule name=\"" + KuralAdi + "\" >nul & netsh advfirewall firewall add rule name=\"" + KuralAdi + "\" dir=in action=allow protocol=UDP localport=319,320 program=\"" + exe + "\" enable=yes profile=any";
+            try
+            {
+                var p = Process.Start(new ProcessStartInfo("cmd.exe", arg) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+                p.WaitForExit(15000);
+                MessageBox.Show(this, p.ExitCode == 0 ? Dil.T("Güvenlik duvarı kuralı eklendi.", "Firewall rule added.", "Firewall-Regel hinzugefügt.") : Dil.T("Kural eklenemedi.", "The rule could not be added.", "Regel konnte nicht hinzugefügt werden."), Text);
+            }
+            catch { }
         }
     }
 
@@ -2380,6 +3215,15 @@ namespace Technoscope
         string nmosAdres = "";
         Process testSureci;
         public string TestAdi, TestHata;
+        CheckBox chkPtp;
+        Label lblPtp;
+        LinkLabel lnkPtp;
+        Izleyici ptpIz;
+        DateTime ptpBasladi, ptpSonTik;
+        string ptpHata;
+        int ptpSayac;
+        readonly List<string> ptpOlaylar = new List<string>();
+        PtpForm ptpForm;
 
         protected override void OnLoad(EventArgs e)
         {
@@ -2449,7 +3293,7 @@ namespace Technoscope
             Controls.Add(lblAciklama);
 
             // ---- Ayarlar ----
-            ayar = new Panel { Location = new Point(12, 152), Size = new Size(W - 24, 104), BorderStyle = BorderStyle.FixedSingle, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            ayar = new Panel { Location = new Point(12, 152), Size = new Size(W - 24, 136), BorderStyle = BorderStyle.FixedSingle, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             Controls.Add(ayar);
             int aw = ayar.Width;
             ayar.Controls.Add(new Label { Text = Dil.T("Ağ kartı", "Network card", "Netzwerkkarte"), Location = new Point(12, 13), AutoSize = true });
@@ -2503,8 +3347,21 @@ namespace Technoscope
             btnProfilKaydet.Click += (o, e) => ProfilKaydet();
             btnProfilAc.Click += (o, e) => ProfilAc();
 
+            // ---- PTP durum şeridi ----
+            chkPtp = new CheckBox { Text = "PTP", Location = new Point(12, 106), AutoSize = true, Checked = true, Font = new Font("Segoe UI Semibold", 9.5f) };
+            Ipucu.SetToolTip(chkPtp, Dil.T("Seçili ağ kartında PTP'yi dinle (UDP 319/320, paylaşımlı; Dante ve PTP Monitor ile birlikte çalışır)", "Listen for PTP on the selected network card (UDP 319/320, shared; works alongside Dante and PTP Monitor)", "PTP auf der gewählten Netzwerkkarte mithören (UDP 319/320, geteilt; läuft neben Dante und PTP Monitor)"));
+            chkPtp.CheckedChanged += (o, e) => { if (yukleniyor || Demo) return; if (chkPtp.Checked) PtpBaslat(); else PtpDurdur(); AyarlariKaydet(); };
+            ayar.Controls.Add(chkPtp);
+            lnkPtp = new LinkLabel { Text = Dil.T("Ayrıntı…", "Details…", "Details…"), AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, LinkColor = Tema.Mavi };
+            lnkPtp.Location = new Point(aw - 12 - TextRenderer.MeasureText(lnkPtp.Text, Font).Width - 4, 108);
+            lnkPtp.LinkClicked += (o, e) => PtpAyrinti();
+            ayar.Controls.Add(lnkPtp);
+            lblPtp = new Label { Location = new Point(74, 106), Size = new Size(lnkPtp.Left - 84, 22), AutoEllipsis = true, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, ForeColor = Color.FromArgb(60, 70, 85), Cursor = Cursors.Hand, TextAlign = ContentAlignment.MiddleLeft };
+            lblPtp.Click += (o, e) => PtpAyrinti();
+            ayar.Controls.Add(lblPtp);
+
             // ---- Kanallar ----
-            izgara = new Panel { Location = new Point(12, 264), Size = new Size(W - 24, ClientSize.Height - 264 - 26), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            izgara = new Panel { Location = new Point(12, 296), Size = new Size(W - 24, ClientSize.Height - 296 - 26), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             Controls.Add(izgara);
             for (int i = 0; i < 4; i++)
             {
@@ -2518,7 +3375,7 @@ namespace Technoscope
             Controls.Add(lblAltDurum);
 
             zamanlayici = new System.Windows.Forms.Timer { Interval = 100 };
-            zamanlayici.Tick += (o, e) => { foreach (var k in kanallar) if (k.Visible) k.Tik(); };
+            zamanlayici.Tick += (o, e) => { foreach (var k in kanallar) if (k.Visible) k.Tik(); if (++ptpSayac >= 10) { ptpSayac = 0; PtpTik(); } };
             zamanlayici.Start();
 
             if (!Demo)
@@ -2526,6 +3383,7 @@ namespace Technoscope
                 AyarlariYukle();
                 GstDurumu();
                 CihazlariYenile();
+                if (chkPtp.Checked) PtpBaslat(); else PtpTik();
                 if (Program.Calisanlar != null)
                 {
                     var c = Program.Calisanlar; Program.Calisanlar = null;
@@ -2674,6 +3532,7 @@ namespace Technoscope
         void KartDegisti()
         {
             AyarlariKaydet();
+            if (ptpIz != null || ptpHata != null) { PtpDurdur(); if (chkPtp.Checked) PtpBaslat(); }
             foreach (var k in kanallar) if (k.Durum == KanalKart.Mod.Oynuyor) k.YenidenBaslat();
         }
 
@@ -2831,6 +3690,7 @@ namespace Technoscope
             if (Demo) return;
             AyarlariKaydet();
             TestDurdur();
+            PtpDurdur();
             foreach (var k in kanallar) { if (k.Harici != null && !k.Harici.IsDisposed) k.Harici.Close(); k.Durdur(); }
             zamanlayici.Stop();
         }
@@ -2857,6 +3717,7 @@ namespace Technoscope
             int dz; if (int.TryParse(al("duzen", "2"), out dz) && dz >= 0 && dz <= 2) cmbDuzen.SelectedIndex = dz;
             bekleyenSes = al("ses", "");
             nmosAdres = al("nmos", "");
+            chkPtp.Checked = al("ptp", "1") == "1";
             foreach (var k in kanallar)
             {
                 string sdp = al("sdp" + k.No, "");
@@ -2887,7 +3748,7 @@ namespace Technoscope
                     "AYAR|dil|" + Dil.Kodlar[Dil.K], Tema.AyarSatiri(),
                     "N|kart|" + SeciliKartId(),
                     "N|ses|" + (cmbSes.SelectedItem is SesCihazi ? ((SesCihazi)cmbSes.SelectedItem).Ad : (bekleyenSes ?? "")),
-                    "N|duzen|" + cmbDuzen.SelectedIndex, "N|nmos|" + nmosAdres
+                    "N|duzen|" + cmbDuzen.SelectedIndex, "N|nmos|" + nmosAdres, "N|ptp|" + (chkPtp.Checked ? "1" : "0")
                 };
                 var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
                 l.Add("N|pencere|" + r.X + "," + r.Y + "," + r.Width + "," + r.Height);
@@ -2982,7 +3843,111 @@ namespace Technoscope
             kanallar[1].cmbGoruntu.SelectedIndex = 2;
             kanallar[3].cmbGoruntu.SelectedIndex = 3;
             Sec(3);
+            PtpDemo();
             AltDurum(Dil.T("Solo: kanal 4", "Solo: channel 4", "Solo: Kanal 4"));
+        }
+
+        // ---- PTP ----
+        public Izleyici PtpIzleyici { get { return ptpIz; } }
+        public double PtpSure { get { return (DateTime.UtcNow - ptpBasladi).TotalSeconds; } }
+        public List<string> PtpOlaylari { get { return ptpOlaylar; } }
+        public string PtpDurumYazi { get { return lblPtp.Text; } }
+        public void PtpTemizle() { if (ptpIz != null) ptpIz.Temizle(); ptpOlaylar.Clear(); ptpBasladi = DateTime.UtcNow; PtpTik(); }
+
+        void PtpOlay(string s)
+        {
+            ptpOlaylar.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + s);
+            if (ptpOlaylar.Count > 500) ptpOlaylar.RemoveRange(0, ptpOlaylar.Count - 500);
+        }
+
+        void PtpBaslat()
+        {
+            PtpDurdur();
+            ptpHata = null;
+            var n = SeciliKart();
+            IPAddress kart = null;
+            var ip = AgKarti.Ipv4(n);
+            if (n != null && ip != null) kart = IPAddress.Parse(ip);
+            var iz = new Izleyici { Kart = kart, Paylas = true };
+            try { iz.Baslat(); }
+            catch (Exception ex)
+            {
+                ptpHata = Dil.T("PTP portu (UDP 319/320) açılamadı", "Could not open the PTP ports (UDP 319/320)", "PTP-Ports (UDP 319/320) nicht verfügbar") + " (" + ex.Message + ")";
+                PtpOlay(ptpHata);
+                new Thread(() =>
+                {
+                    string sahip = PortBilgi.Sahipler(319);
+                    if (sahip == "") return;
+                    try { BeginInvoke((Action)(() => { if (ptpHata != null) { ptpHata += " · " + Dil.T("kullanan: ", "used by: ", "belegt von: ") + sahip; PtpTik(); } })); } catch { }
+                }) { IsBackground = true }.Start();
+                PtpTik();
+                return;
+            }
+            ptpIz = iz;
+            ptpBasladi = ptpSonTik = DateTime.UtcNow;
+            PtpOlay(Dil.T("PTP dinleniyor: ", "Listening for PTP: ", "PTP wird mitgehört: ") + (ip ?? Dil.T("varsayılan kart", "default card", "Standardkarte")) + " · 224.0.1.129 · UDP 319/320");
+            PtpTik();
+        }
+
+        void PtpDurdur()
+        {
+            var iz = ptpIz; ptpIz = null;
+            if (iz != null) { iz.Durdur(); PtpOlay(Dil.T("PTP dinleme durdu.", "PTP listening stopped.", "PTP-Mithören gestoppt.")); }
+            ptpHata = null;
+            if (lblPtp != null && !chkPtp.Checked) PtpTik();
+        }
+
+        void PtpTik()
+        {
+            if (Demo) return;
+            if (!chkPtp.Checked) { PtpGoster(Dil.T("PTP izlenmiyor.", "PTP is not monitored.", "PTP wird nicht überwacht."), -1); return; }
+            if (ptpHata != null) { PtpGoster("✖ " + ptpHata, 2); return; }
+            var iz = ptpIz;
+            if (iz == null) return;
+            var simdi = DateTime.UtcNow;
+            iz.Hizlar((simdi - ptpSonTik).TotalSeconds);
+            ptpSonTik = simdi;
+            string o;
+            while (iz.Olaylar.TryDequeue(out o)) { PtpOlay(o); AltDurum("PTP: " + o); }
+            PtpGuncelle(iz, Zaman.Simdi(), PtpSure);
+        }
+
+        void PtpGuncelle(Izleyici iz, DateTime zs, double sure)
+        {
+            var liste = iz.Kopya();
+            int sv;
+            string y = PtpSerit.Yazi(Degerlendirme.Ozetler(liste, zs), Degerlendirme.Uyarilar(liste, zs, iz.Toplam, sure), out sv);
+            if (y == "") y = sure < 8 ? Dil.T("PTP dinleniyor…", "Listening for PTP…", "PTP wird mitgehört…") : Dil.T("PTP: sadece istemciler var, master görünmüyor.", "PTP: only clients, no master visible.", "PTP: nur Clients, kein Master sichtbar.");
+            PtpGoster(y, sv);
+        }
+
+        void PtpGoster(string yazi, int seviye)
+        {
+            lblPtp.Text = yazi;
+            lblPtp.ForeColor = seviye == 2 ? Tema.Kirmizi : seviye == 1 ? Tema.Turuncu : seviye == 0 ? Tema.Yesil : Tema.Ikincil;
+            Ipucu.SetToolTip(lblPtp, yazi + "\n" + Dil.T("Ayrıntı için tıklayın.", "Click for details.", "Für Details klicken."));
+        }
+
+        void PtpAyrinti()
+        {
+            if (ptpForm != null && !ptpForm.IsDisposed) { if (ptpForm.WindowState == FormWindowState.Minimized) ptpForm.WindowState = FormWindowState.Normal; ptpForm.Activate(); return; }
+            ptpForm = new PtpForm(this) { StartPosition = FormStartPosition.CenterScreen };
+            ptpForm.Show(this);
+        }
+
+        // Ekran görüntüsü için örnek PTP verisi (ST 2059-2, Meinberg grandmaster, 5 istemci)
+        void PtpDemo()
+        {
+            var t = Zaman.Simdi();
+            var iz = new Izleyici();
+            Func<string, byte[]> hex = s => Enumerable.Range(0, s.Length / 2).Select(i => Convert.ToByte(s.Substring(i * 2, 2), 16)).ToArray();
+            Action<byte[], string, double> ver = (b, ip, ms) => iz.Isle(b, b.Length, new IPEndPoint(IPAddress.Parse(ip), 320), t.AddMilliseconds(ms));
+            var gm = hex("EC4670FFFE0A1B2C");
+            for (int k = 0; k < 8; k++) { ver(Ptp.AnnounceYap(127, gm, k, -2, 100, 6, 0x21, 0x4E5D, 128, 37, 0x20), "192.168.10.2", k * 250); ver(Ptp.SyncYap(127, gm, k, -3), "192.168.10.2", k * 125); }
+            foreach (var c in new[] { "0090F9FFFE2201AA", "0090F9FFFE2201AB", "001DC1FFFE5A6B7C", "70B3D5FFFE0C0C01", "001B21FFFE3A4C5E" })
+                ver(Ptp.Baslik(Ptp.DelayReq, 44, 127, false, hex(c), 1, 1, 0x7F, 0), "192.168.10." + (40 + c[15] % 10), 500);
+            foreach (var s in iz.Kopya()) { if (s.Master) { s.SyncHiz = 8; s.AnnounceHiz = 4; s.JitterMs = 0.21; } else s.DelayHiz = 8; }
+            PtpGuncelle(iz, t.AddSeconds(2), 60);
         }
 
         public void CizimeHazirla() { ActiveControl = cmbDuzen; Refresh(); Application.DoEvents(); }
@@ -3204,12 +4169,46 @@ namespace Technoscope
                     kontrol(sayi > 0 && hepsi, "Ağ kartı adı (multicast-iface) geri çözülür");
                 }
 
+                // PTP durum şeridi
+                Func<string, byte[]> hx = h => Enumerable.Range(0, h.Length / 2).Select(i => Convert.ToByte(h.Substring(i * 2, 2), 16)).ToArray();
+                var gm1 = hx("001DC1FFFE123456");
+                var ann = Ptp.AnnounceYap(127, gm1, 7, -2, 128, 6, 0x21, 0x4E5D, 127, 37, 0x20);
+                var pm = Ptp.Coz(ann, ann.Length);
+                kontrol(pm != null && pm.Tur == Ptp.Announce && pm.Domain == 127 && pm.GmId == "00:1D:C1:FF:FE:12:34:56" && pm.Sinif == 6, "PTP: Announce çözülür");
+                var piz = new Izleyici();
+                var ep1 = new IPEndPoint(IPAddress.Parse("10.0.0.1"), 320);
+                var pt0 = Zaman.Simdi();
+                piz.Isle(ann, ann.Length, ep1, pt0);
+                var ps = Ptp.SyncYap(127, gm1, 1, -3); piz.Isle(ps, ps.Length, ep1, pt0);
+                var pr = Ptp.Baslik(Ptp.DelayReq, 44, 127, false, hx("AABBCCFFFEDDEEFF"), 1, 1, 0x7F, 0); piz.Isle(pr, pr.Length, new IPEndPoint(IPAddress.Parse("10.0.0.50"), 319), pt0);
+                int sv;
+                string py = PtpSerit.Yazi(Degerlendirme.Ozetler(piz.Kopya(), pt0), Degerlendirme.Uyarilar(piz.Kopya(), pt0, piz.Toplam, 10), out sv);
+                kontrol(sv == 0 && py.StartsWith("● ") && py.Contains("GM 00:1D:C1:FF:FE:12:34:56") && py.Contains("SMPTE ST 2059-2") && py.Contains("1 istemci"), "PTP şeridi: tek grandmaster, yeşil");
+                var ann2 = Ptp.AnnounceYap(127, hx("0050C2FFFE000001"), 1, -2, 100, 6, 0x21, 100, 128, 37, 0x20);
+                piz.Isle(ann2, ann2.Length, new IPEndPoint(IPAddress.Parse("10.0.0.2"), 320), pt0);
+                py = PtpSerit.Yazi(Degerlendirme.Ozetler(piz.Kopya(), pt0), Degerlendirme.Uyarilar(piz.Kopya(), pt0, piz.Toplam, 10), out sv);
+                kontrol(sv == 2 && py.StartsWith("✖ ") && py.Contains("0050C2FFFE000001".Length > 0 ? "00:50:C2:FF:FE:00:00:01" : ""), "PTP şeridi: iki grandmaster, kırmızı");
+                py = PtpSerit.Yazi(Degerlendirme.Ozetler(piz.Kopya(), pt0.AddSeconds(30)), Degerlendirme.Uyarilar(piz.Kopya(), pt0.AddSeconds(30), piz.Toplam, 40), out sv);
+                kontrol(sv == 2, "PTP şeridi: duyuru kesilince sorun");
+                var bos = PtpSerit.Yazi(new List<AlanOzet>(), new List<Uyari>(), out sv);
+                kontrol(bos == "" && sv == -1, "PTP şeridi: veri yokken boş");
+                var p1 = new Izleyici { OlayPortu = 42319, GenelPortu = 42320, Coklu = false, Paylas = true };
+                var p2 = new Izleyici { OlayPortu = 42319, GenelPortu = 42320, Coklu = false, Paylas = true };
+                bool paylas = true;
+                try { p1.Baslat(); p2.Baslat(); } catch { paylas = false; }
+                kontrol(paylas, "PTP: port paylaşımlı açılır (Dante / PTP Monitor ile birlikte)");
+                using (var u = new UdpClient()) u.Send(ann, ann.Length, new IPEndPoint(IPAddress.Loopback, 42320));
+                for (int i = 0; i < 40 && p1.Kopya().Count == 0; i++) Thread.Sleep(50);
+                kontrol(p1.Kopya().Count == 1, "PTP: UDP üzerinden Announce alındı");
+                p1.Durdur(); p2.Durdur();
+                kontrol(CihazBilgi.Uretici("EC:46:70:0A:1B:2C") != "", "PTP: üretici listesi (oui.gz) gömülü");
+
                 // Kılavuz
                 foreach (var kod in Dil.Kodlar)
                 {
                     var kmd = Kilavuz.Md(kod);
                     var html = kmd == null ? "" : Kilavuz.Html(kmd);
-                    var eksik = new[] { "hizli", "gstreamer", "kart", "sdp", "kanal", "ses", "cikis", "test", "sorunlar" }.Where(x => !html.Contains("id=\"" + x + "\"")).ToList();
+                    var eksik = new[] { "hizli", "gstreamer", "kart", "ptp", "sdp", "kanal", "ses", "cikis", "test", "sorunlar" }.Where(x => !html.Contains("id=\"" + x + "\"")).ToList();
                     kontrol(kmd != null && eksik.Count == 0, "Kılavuz gömülü (" + kod + ")" + (eksik.Count > 0 ? " eksik: " + string.Join(",", eksik) : ""));
                 }
             }
