@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Kamil Özgen · Technoscope")]
 [assembly: AssemblyCopyright("© 2026 Kamil Özgen · Technoscope")]
 [assembly: AssemblyDescription("SMPTE ST 2110-20/30 görüntü ve ses izleme aracı")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace Technoscope
 {
@@ -2981,7 +2981,11 @@ namespace Technoscope
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string dosya);
         }
 
-        public static string Yol { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AnaForm.Baslik + ".lnk"); } }
+        static string Masaustu { get { return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); } }
+        // Kısa ad: masaüstünde simgenin altında iki satıra sığar
+        public static string Yol { get { return Path.Combine(Masaustu, "ST 2110 Monitor.lnk"); } }
+        // v1.2'nin kısayol adı (üç satır tutuyordu)
+        public static string EskiYol { get { return Path.Combine(Masaustu, "Technoscope ST 2110 Monitor.lnk"); } }
 
         public static void Yaz(string lnk, string exe)
         {
@@ -3021,11 +3025,24 @@ namespace Technoscope
             catch { }
         }
 
+        // Eski adlı kısayol bu programınsa yerine yeni adlısını koyar
+        public static void AdiniYenile(string eskiLnk, string yeniLnk, string exe)
+        {
+            try
+            {
+                if (!File.Exists(eskiLnk) || !Path.GetFileName(Hedef(eskiLnk)).StartsWith("Technoscope_ST2110_Monitor", StringComparison.OrdinalIgnoreCase)) return;
+                Yaz(yeniLnk, exe);
+                File.Delete(eskiLnk);
+            }
+            catch { }
+        }
+
         public static void Olustur(Form f)
         {
             try
             {
                 Yaz(Yol, Application.ExecutablePath);
+                AdiniYenile(EskiYol, Yol, Application.ExecutablePath);
                 MessageBox.Show(f, Dil.T("Masaüstüne kısayol oluşturuldu.", "A desktop shortcut was created.", "Eine Desktop-Verknüpfung wurde erstellt."), AnaForm.Baslik, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
@@ -3064,6 +3081,7 @@ namespace Technoscope
             string eski = args[i + 1];
             if (string.Equals(Path.GetFullPath(eski), Path.GetFullPath(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase)) return;
             Kisayol.Tasi(Kisayol.Yol, eski, Application.ExecutablePath);
+            Kisayol.AdiniYenile(Kisayol.EskiYol, Kisayol.Yol, Application.ExecutablePath);
             new Thread(() =>
             {
                 for (int k = 0; k < 60; k++)
@@ -4245,6 +4263,13 @@ namespace Technoscope
                         kontrol(ad(lnk) == "program_v2.exe", "Kısayol: güncellemeden sonra yeni exe");
                         Kisayol.Tasi(lnk, e1, e3);
                         kontrol(ad(lnk) == "program_v2.exe", "Kısayol: başka programı gösterene dokunulmaz");
+                        string yeniLnk = Path.Combine(kl, "yeni.lnk"), st = Path.Combine(kl, "Technoscope_ST2110_Monitor_v1.2.exe");
+                        File.WriteAllText(st, "x");
+                        Kisayol.AdiniYenile(lnk, yeniLnk, e1);
+                        kontrol(File.Exists(lnk) && !File.Exists(yeniLnk), "Kısayol: başka programın kısayolu silinmez");
+                        Kisayol.Yaz(lnk, st);
+                        Kisayol.AdiniYenile(lnk, yeniLnk, e1);
+                        kontrol(!File.Exists(lnk) && ad(yeniLnk) == "program_v1.exe", "Kısayol: eski adlının yerine yenisi");
                     }
                     finally { try { Directory.Delete(kl, true); } catch { } }
                 }
