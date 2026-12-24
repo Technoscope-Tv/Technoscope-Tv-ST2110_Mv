@@ -125,6 +125,8 @@ Program açılışta internetten yeni sürüm olup olmadığına bir kez bakar. 
 
 - Yeni sürüm varsa başlıkta "by Kamil Özgen · Technoscope" yazısının yerinde sarı bir bağlantı çıkar: **Yeni sürüm vX.Y hazır · Güncelle**.
 - Bağlantıya basınca program onay ister. **Evet** derseniz yeni sürümü indirir, aynı klasöre koyar, yeni sürümü açar ve eski exe'yi siler.
+- Pencerenin üstündeki **Güncellemeleri denetle** düğmesi aynı denetimi istediğiniz an yapar: yeni sürüm varsa indirmeyi önerir, yoksa programın güncel olduğunu söyler.
+- **Masaüstüne kısayol oluştur** düğmesi masaüstüne programın kısayolunu koyar. Güncellemeden sonra kısayol yeni sürümü açar.
 - Program kendiliğinden hiçbir şey kurmaz. Kanallar ya da test vericisi çalışıyorsa önce durdurun.
 - Ayarlarınız ve kanalların SDP'leri korunur.
 
