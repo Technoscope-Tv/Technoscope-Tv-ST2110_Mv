@@ -125,8 +125,8 @@ At start the program checks once on the internet whether a new version exists. W
 
 - If there is one, a yellow link replaces "by Kamil Özgen · Technoscope" in the header: **New version vX.Y available · Update**.
 - Clicking it asks for confirmation. With **Yes** the program downloads the new version into the same folder, opens it and deletes the old exe.
-- **Check for updates** at the top of the window runs the same check at any time: it offers the download if there is a new version, otherwise it says the program is up to date.
-- **Create desktop shortcut** puts a shortcut to the program on the desktop. After an update the shortcut opens the new version.
+- The **Check for updates** link in the header, left of **Contact**, runs the same check at any time: it offers the download if there is a new version, otherwise it says the program is up to date.
+- **Create desktop shortcut** at the bottom of the window puts a shortcut to the program on the desktop. After an update the shortcut opens the new version.
 - Nothing is installed on its own. Stop the channels and the test transmitter first.
 - Your settings and the channels' SDPs are kept.
 

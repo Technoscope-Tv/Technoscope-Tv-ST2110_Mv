@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Kamil Özgen · Technoscope")]
 [assembly: AssemblyCopyright("© 2026 Kamil Özgen · Technoscope")]
 [assembly: AssemblyDescription("SMPTE ST 2110-20/30 görüntü ve ses izleme aracı")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace Technoscope
 {
@@ -3037,13 +3037,13 @@ namespace Technoscope
             catch { }
         }
 
-        public static void Olustur(Form f)
+        public static void Olustur(AnaForm f)
         {
             try
             {
                 Yaz(Yol, Application.ExecutablePath);
                 AdiniYenile(EskiYol, Yol, Application.ExecutablePath);
-                MessageBox.Show(f, Dil.T("Masaüstüne kısayol oluşturuldu.", "A desktop shortcut was created.", "Eine Desktop-Verknüpfung wurde erstellt."), AnaForm.Baslik, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                f.AltDurum(Dil.T("Masaüstüne \"ST 2110 Monitor\" kısayolu kondu.", "\"ST 2110 Monitor\" shortcut placed on the desktop.", "Verknüpfung \"ST 2110 Monitor\" auf dem Desktop angelegt."));
             }
             catch (Exception ex)
             {
@@ -3054,7 +3054,7 @@ namespace Technoscope
 
     // ================= Güncelleme (soran) =================
     // Açılışta GitHub'daki son sürüme bir kez bakar. Yeni sürüm varsa başlıkta sarı bir bağlantı gösterir.
-    // "Güncellemeleri denetle" düğmesi aynı denetimi elle yapar ve sonucu söyler.
+    // "Güncellemeleri denetle" bağlantısı aynı denetimi elle yapar ve sonucu söyler.
     // Asla kendiliğinden kurmaz: kullanıcı "Güncelle"ye basıp onaylarsa zip'i indirir, yeni exe'yi aynı klasöre koyar,
     // yeni programı açar ve eski exe'yi sildirir. Ayarlar (%APPDATA%) olduğu gibi kalır.
     static class Guncelleme
@@ -3170,8 +3170,8 @@ namespace Technoscope
             return true;
         }
 
-        // "Güncellemeleri denetle" düğmesi
-        public static void Denetle(Form f, Button dugme, string baslik)
+        // Başlıktaki "Güncellemeleri denetle" bağlantısı
+        public static void Denetle(Form f, Control dugme, string baslik)
         {
             if (indiriliyor) return;
             string yazi = dugme.Text;
@@ -3370,23 +3370,6 @@ namespace Technoscope
             if (Demo) DemoDoldur();
         }
 
-        // Başlığın sağ üstündeki yazılı düğmeler; genişlik yazıya göre (96 dpi'de, sonra pencereyle birlikte ölçeklenir)
-        Button BaslikDugmesi(string yazi, int sag)
-        {
-            var font = new Font("Segoe UI", 9f);
-            float dpi;
-            using (var g = Graphics.FromHwnd(IntPtr.Zero)) dpi = g.DpiX;
-            int en = (int)Math.Ceiling(TextRenderer.MeasureText(yazi, font).Width * 96f / dpi) + 18;
-            var b = new Button
-            {
-                Text = yazi, Location = new Point(sag - en, 12), Size = new Size(en, 24), Tag = "sabit", FlatStyle = FlatStyle.Flat, BackColor = Tema.Baslik, ForeColor = Color.White,
-                Cursor = Cursors.Hand, Font = font, TabStop = false, Anchor = AnchorStyles.Top | AnchorStyles.Right
-            };
-            b.FlatAppearance.BorderColor = Color.FromArgb(70, 90, 120);
-            header.Controls.Add(b);
-            return b;
-        }
-
         public AnaForm()
         {
             Text = Baslik + " v" + Assembly.GetExecutingAssembly().GetName().Version.ToString(2);
@@ -3428,10 +3411,6 @@ namespace Technoscope
             Ipucu.SetToolTip(btnYardim, Dil.T("Kılavuz (F1)", "Manual (F1)", "Handbuch (F1)"));
             btnYardim.Click += (o, e) => KilavuzForm.Goster(null);
             header.Controls.Add(btnYardim);
-            var btnGuncelle = BaslikDugmesi(Dil.T("Güncellemeleri denetle", "Check for updates", "Nach Updates suchen"), btnYardim.Left - 6);
-            btnGuncelle.Click += (o, e) => Guncelleme.Denetle(this, btnGuncelle, Baslik);
-            var btnKisayol = BaslikDugmesi(Dil.T("Masaüstüne kısayol oluştur", "Create desktop shortcut", "Desktop-Verknüpfung erstellen"), btnGuncelle.Left - 6);
-            btnKisayol.Click += (o, e) => Kisayol.Olustur(this);
             KeyPreview = true;
             SosyalEkle(header, W - 110);
             header.Controls.Add(new Label { Text = "ST 2110 Monitor", Location = new Point(126, 22), AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 20f), BackColor = Koyu });
@@ -3520,7 +3499,7 @@ namespace Technoscope
             ayar.Controls.Add(lblPtp);
 
             // ---- Kanallar ----
-            izgara = new Panel { Location = new Point(12, 296), Size = new Size(W - 24, ClientSize.Height - 296 - 26), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            izgara = new Panel { Location = new Point(12, 296), Size = new Size(W - 24, ClientSize.Height - 296 - 44), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             Controls.Add(izgara);
             for (int i = 0; i < 4; i++)
             {
@@ -3530,7 +3509,13 @@ namespace Technoscope
             }
             izgara.Resize += (o, e) => Duzenle();
 
-            lblAltDurum = new Label { Location = new Point(16, ClientSize.Height - 23), Size = new Size(W - 32, 20), ForeColor = Color.FromArgb(60, 70, 85), Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, AutoEllipsis = true };
+            // Diğer programlardaki gibi: kısayol düğmesi pencerenin altında
+            var btnKisayol = new Button { Text = Dil.T("Masaüstüne kısayol oluştur", "Create desktop shortcut", "Desktop-Verknüpfung"), Location = new Point(12, ClientSize.Height - 36), Size = new Size(200, 28), FlatStyle = FlatStyle.System, Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
+            Ipucu.SetToolTip(btnKisayol, Dil.T("Güncellemeden sonra kısayol kendiliğinden yeni sürümü açar.", "After an update the shortcut opens the new version by itself.", "Nach einem Update öffnet die Verknüpfung von selbst die neue Version."));
+            btnKisayol.Click += (o, e) => Kisayol.Olustur(this);
+            Controls.Add(btnKisayol);
+
+            lblAltDurum = new Label { Location = new Point(224, ClientSize.Height - 31), Size = new Size(W - 240, 20), ForeColor = Color.FromArgb(60, 70, 85), Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, AutoEllipsis = true };
             Controls.Add(lblAltDurum);
 
             zamanlayici = new System.Windows.Forms.Timer { Interval = 100 };
@@ -4195,6 +4180,7 @@ namespace Technoscope
                 string adres = s.Adres;
                 pb.Click += (o, e) => Ac(adres);
                 ipucu.SetToolTip(pb, s.Yazi);
+                pb.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                 header.Controls.Add(pb);
                 x += 34;
             }
@@ -4207,6 +4193,13 @@ namespace Technoscope
             ipucu.SetToolTip(lnkGit, Dil.T("Yeni sürümler", "New versions", "Neue Versionen"));
             header.Controls.Add(lnkGit);
             lnkGit.Left = lnkMail.Right + 4;
+            lnkMail.Anchor = lnkGit.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            // Diğer programlardaki gibi: İletişim'in solunda aynı biçimde bağlantı
+            var lnkGuncelle = new LinkLabel { Text = Dil.T("Güncellemeleri denetle", "Check for updates", "Nach Updates suchen"), AutoSize = true, Location = new Point(x0, 88), BackColor = Koyu, LinkColor = AcikMavi, ActiveLinkColor = Color.White, LinkBehavior = LinkBehavior.HoverUnderline, Font = new Font("Segoe UI", 9f) };
+            lnkGuncelle.LinkClicked += (o, e) => Guncelleme.Denetle(this, lnkGuncelle, Baslik);
+            header.Controls.Add(lnkGuncelle);
+            lnkGuncelle.Left = x0 - lnkGuncelle.PreferredWidth - 14;
+            lnkGuncelle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         }
 
         void MailAc()

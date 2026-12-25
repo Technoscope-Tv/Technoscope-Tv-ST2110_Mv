@@ -125,8 +125,8 @@ Beim Start prüft das Programm einmal im Internet, ob es eine neue Version gibt.
 
 - Gibt es eine, ersetzt ein gelber Link „by Kamil Özgen · Technoscope“ im Kopf: **Neue Version vX.Y verfügbar · Aktualisieren**.
 - Ein Klick fragt nach Bestätigung. Mit **Ja** lädt das Programm die neue Version in denselben Ordner, startet sie und löscht die alte exe.
-- **Nach Updates suchen** oben im Fenster prüft jederzeit: Gibt es eine neue Version, wird der Download angeboten, sonst meldet das Programm, dass es aktuell ist.
-- **Desktop-Verknüpfung erstellen** legt eine Verknüpfung auf den Desktop. Nach einem Update öffnet sie die neue Version.
+- Der Link **Nach Updates suchen** im Kopf, links von **Kontakt**, prüft jederzeit: Gibt es eine neue Version, wird der Download angeboten, sonst meldet das Programm, dass es aktuell ist.
+- **Desktop-Verknüpfung** unten im Fenster legt eine Verknüpfung auf den Desktop. Nach einem Update öffnet sie die neue Version.
 - Es wird nichts von selbst installiert. Vorher Kanäle und Testsender stoppen.
 - Einstellungen und die SDPs der Kanäle bleiben erhalten.
 
