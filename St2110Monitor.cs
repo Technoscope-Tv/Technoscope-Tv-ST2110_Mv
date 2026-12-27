@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Kamil Özgen · Technoscope")]
 [assembly: AssemblyCopyright("© 2026 Kamil Özgen · Technoscope")]
 [assembly: AssemblyDescription("SMPTE ST 2110-20/30 görüntü ve ses izleme aracı")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
 
 namespace Technoscope
 {
@@ -3327,6 +3327,40 @@ namespace Technoscope
     }
 
 
+    // ================= Tek kopya: ikinci kez açılırsa açık olan pencere gelir =================
+    static class TekKopya
+    {
+        static Mutex kilit;
+        public static EventWaitHandle Goster;
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int surec);
+
+        // true: tek kopya biziz. false: açık olana "öne gel" dendi (goster) ve bu kopya kapanmalı.
+        public static bool Al(string ad, int bekle, bool goster)
+        {
+            var olay = new EventWaitHandle(false, EventResetMode.AutoReset, ad + ".Goster");
+            var m = new Mutex(false, ad + ".Tek");
+            bool sahip;
+            try { sahip = m.WaitOne(bekle); }
+            catch (AbandonedMutexException) { sahip = true; }
+            if (sahip) { kilit = m; Goster = olay; return true; }
+            if (goster)
+            {
+                try { AllowSetForegroundWindow(-1); } catch { }
+                olay.Set();
+            }
+            olay.Close(); m.Close();
+            return false;
+        }
+
+        public static void Birak()
+        {
+            if (kilit == null) return;
+            kilit.ReleaseMutex(); kilit.Close(); kilit = null;
+            Goster.Close(); Goster = null;
+        }
+    }
+
+
     static class Program
     {
         public static bool Yeniden;
@@ -3348,6 +3382,8 @@ namespace Technoscope
             Dil.Yukle(AnaForm.AyarDosyasi);
             Tema.Yukle(AnaForm.AyarDosyasi);
             Acilista = args.Contains(WindowsBaslat.Arg);
+            // Güncellemede yeni sürüm, eskisi kapanana kadar bekler. Windows açılışında açık pencere öne getirilmez.
+            if (!TekKopya.Al("TechnoscopeSt2110Monitor", args.Contains("--eskisini-sil") ? 20000 : 0, !Acilista)) return 0;
             Guncelleme.EskiyiSil();
             do { Yeniden = false; Application.Run(new AnaForm()); } while (Yeniden);
             return 0;
@@ -3583,6 +3619,10 @@ namespace Technoscope
             Duzenle();
             FormClosing += Kapaniyor;
             FormClosed += (o, e) => TepsiKaldir();
+            var gosterSaat = new System.Windows.Forms.Timer { Interval = 300 };
+            gosterSaat.Tick += (o, e) => { if (TekKopya.Goster != null && TekKopya.Goster.WaitOne(0)) AnaGoster(); };
+            gosterSaat.Start();
+            FormClosed += (o, e) => gosterSaat.Dispose();
             // Kayıtlı ayarlar yüklendikten sonra bağlanır
             chkBaslat.Checked = !Demo && WindowsBaslat.Acik;
             chkTepsi.CheckedChanged += (o, e) => AyarlariKaydet();
@@ -4363,6 +4403,18 @@ namespace Technoscope
                         kontrol(!File.Exists(lnk) && ad(yeniLnk) == "program_v1.exe", "Kısayol: eski adlının yerine yenisi");
                     }
                     finally { try { Directory.Delete(kl, true); } catch { } }
+                }
+                // Tek kopya (kilit iş parçacığına aittir: ikinci kopya başka iş parçacığında denenir)
+                if (Windows)
+                {
+                    string ad = "TechnoscopeSt2110Monitor.deneme";
+                    Func<bool, bool> ikinci = goster => { bool a = true; var t = new Thread(() => a = TekKopya.Al(ad, 0, goster)); t.Start(); t.Join(); return a; };
+                    bool ilk = TekKopya.Al(ad, 0, true);
+                    bool sessiz = !ikinci(false) && !TekKopya.Goster.WaitOne(0);
+                    bool cagirdi = !ikinci(true) && TekKopya.Goster.WaitOne(1000);
+                    TekKopya.Birak();
+                    kontrol(ilk && cagirdi, "Tek kopya: ikinci açılış açık pencereyi çağırır");
+                    kontrol(sessiz, "Tek kopya: Windows açılışında pencere öne getirilmez");
                 }
                 // Saatin yanı ve kısa ad
                 kontrol(AnaForm.Baslik == "ST 2110" && Path.GetFileName(Kisayol.Yol) == "ST 2110.lnk", "Kısa ad: ST 2110");
