@@ -130,6 +130,16 @@ Beim Start prüft das Programm einmal im Internet, ob es eine neue Version gibt.
 - Es wird nichts von selbst installiert. Vorher Kanäle und Testsender stoppen.
 - Einstellungen und die SDPs der Kanäle bleiben erhalten.
 
+## Neben der Uhr und Autostart {#saat}
+
+Die drei Kästchen unten im Fenster:
+
+- **Schließen: neben der Uhr weiterlaufen:** Schließen blendet das Fenster aus, die Kanäle laufen weiter. Ein Klick auf das Symbol **ST 2110** neben der Uhr holt es zurück; Rechtsklick zeigt **Öffnen** und **Beenden**.
+- **Mit Windows starten:** Das Programm startet mit Windows.
+- **Beim Windows-Start neben der Uhr starten:** Nur beim Windows-Start bleibt das Fenster ausgeblendet.
+
+Die Desktop-Verknüpfung heißt **ST 2110**.
+
 ## Probleme {#sorunlar}
 
 - **Warte auf Video… / Kein Video:** Richtige Netzwerkkarte gewählt? Läuft bei IGMP Snooping am Switch ein **IGMP-Querier**? Sendet die Quelle wirklich an diese Multicast-Adresse und diesen Port (SDP)? Die Windows-Firewall kann gst-launch blockieren: **GStreamer… → Firewall-Regel hinzufügen**.

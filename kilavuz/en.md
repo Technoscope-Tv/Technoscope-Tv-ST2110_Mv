@@ -130,6 +130,16 @@ At start the program checks once on the internet whether a new version exists. W
 - Nothing is installed on its own. Stop the channels and the test transmitter first.
 - Your settings and the channels' SDPs are kept.
 
+## Next to the clock and startup {#saat}
+
+The three boxes at the bottom of the window:
+
+- **Close button keeps it running next to the clock:** closing hides the window, the channels keep running. Click the **ST 2110** icon next to the clock to bring it back; right-click shows **Open** and **Exit**.
+- **Start with Windows:** the program starts by itself when Windows starts.
+- **At Windows start, stay next to the clock:** only at Windows start the window stays hidden.
+
+The desktop shortcut is named **ST 2110**.
+
 ## Problems {#sorunlar}
 
 - **Waiting for video… / No video arriving:** Is the right network card chosen? With IGMP snooping on the switch, is an **IGMP querier** running? Does the source really send to this multicast address and port (SDP)? Windows Firewall may block gst-launch: **GStreamer… → Add firewall rule**.

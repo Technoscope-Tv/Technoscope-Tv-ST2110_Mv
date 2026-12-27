@@ -130,6 +130,16 @@ Program açılışta internetten yeni sürüm olup olmadığına bir kez bakar. 
 - Program kendiliğinden hiçbir şey kurmaz. Kanallar ya da test vericisi çalışıyorsa önce durdurun.
 - Ayarlarınız ve kanalların SDP'leri korunur.
 
+## Saatin yanı ve açılış {#saat}
+
+Pencerenin altındaki üç kutu:
+
+- **Çarpıya basınca kapanmasın, saatin yanında çalışsın:** çarpı pencereyi gizler, kanallar çalışmaya devam eder. Saatin yanındaki **ST 2110** simgesine tıklayınca pencere geri gelir; sağ tıkta **Programı aç** ve **Çıkış** vardır.
+- **Windows ile başlat:** program Windows açılınca kendiliğinden başlar.
+- **Windows açılışında saatin yanında başlasın:** yalnız Windows açarken pencere gizli başlar.
+
+Masaüstü kısayolunun adı **ST 2110**'dur.
+
 ## Sorunlar {#sorunlar}
 
 - **Görüntü bekleniyor… / Görüntü gelmiyor:** Doğru ağ kartı seçili mi? Switch'te IGMP snooping varsa bir **IGMP querier** açık mı? Kaynak gerçekten bu multicast adresine ve porta mı gönderiyor (SDP)? Windows güvenlik duvarı gst-launch'ı engelliyor olabilir: **GStreamer… → Güvenlik duvarı izni ekle**.
