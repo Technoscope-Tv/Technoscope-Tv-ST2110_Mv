@@ -4408,7 +4408,7 @@ namespace Technoscope
                 if (Windows)
                 {
                     string ad = "TechnoscopeSt2110Monitor.deneme";
-                    Func<bool, bool> ikinci = goster => { bool a = true; var t = new Thread(() => a = TekKopya.Al(ad, 0, goster)); t.Start(); t.Join(); return a; };
+                    Func<bool, bool> ikinci = goster => { bool aldi = true; var t = new Thread(() => aldi = TekKopya.Al(ad, 0, goster)); t.Start(); t.Join(); return aldi; };
                     bool ilk = TekKopya.Al(ad, 0, true);
                     bool sessiz = !ikinci(false) && !TekKopya.Goster.WaitOne(0);
                     bool cagirdi = !ikinci(true) && TekKopya.Goster.WaitOne(1000);
